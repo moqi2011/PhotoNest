@@ -2,6 +2,8 @@ import pytest
 from django.core.cache import cache
 from rest_framework.test import APIClient
 
+from apps.core.storage import VOLUME_MARKER
+
 from .factories import UserFactory
 
 
@@ -11,6 +13,19 @@ def _clear_cache():
     cache.clear()
     yield
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def data_root(settings, tmp_path):
+    """每个用例使用独立的存储目录，originals 带卷标记（视为 NAS 已挂载）。"""
+    settings.DATA_ROOT = tmp_path
+    settings.ORIGINALS_ROOT = tmp_path / "originals"
+    settings.DERIVED_ROOT = tmp_path / "derived"
+    settings.UPLOADS_ROOT = tmp_path / "uploads"
+    for path in (settings.ORIGINALS_ROOT, settings.DERIVED_ROOT, settings.UPLOADS_ROOT):
+        path.mkdir()
+    (settings.ORIGINALS_ROOT / VOLUME_MARKER).write_text("test-volume")
+    return tmp_path
 
 
 @pytest.fixture

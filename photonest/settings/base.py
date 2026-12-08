@@ -196,7 +196,12 @@ CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_TASK_IGNORE_RESULT = True
 CELERY_TIMEZONE = "Asia/Shanghai"
-CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {}
+CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {
+    "cleanup-upload-sessions": {
+        "task": "apps.uploads.tasks.cleanup_upload_sessions",
+        "schedule": 60 * 60,
+    },
+}
 
 # ---------------------------------------------------------------------------
 # 存储（文档 04 第 1 节）
@@ -208,6 +213,15 @@ DERIVED_ROOT = DATA_ROOT / "derived"  # N100 本地 SSD
 UPLOADS_ROOT = DATA_ROOT / "uploads"  # N100 本地 SSD
 # originals/.photonest-volume 中应写有的卷 ID；为空时只检查标记文件是否存在
 ORIGINALS_VOLUME_ID = env("PHOTONEST_ORIGINALS_VOLUME_ID", default="")
+
+# ---------------------------------------------------------------------------
+# 上传（文档 03 第 2.5 节）
+# ---------------------------------------------------------------------------
+
+UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024
+UPLOAD_SESSION_TTL = timedelta(hours=48)
+UPLOAD_MAX_FILE_SIZE = 50 * 1024**3
+UPLOAD_CHECK_MAX_ITEMS = 1000
 
 # ---------------------------------------------------------------------------
 # 功能开关
