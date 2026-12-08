@@ -174,6 +174,7 @@ class TestBackup:
         assert asset.cloud_identifier == META["cloud_identifier"]
         assert asset.original_filename == "IMG_1234.HEIC"
         assert asset.is_favorite is True
+        assert asset.subtypes == ["live"]
         assert asset.latitude == pytest.approx(18.2528)
         # 按拍摄地时间分组：东八区 10 月 3 日早上，UTC 仍是 10 月 3 日 00:21
         assert asset.taken_tz_offset == 480
@@ -433,6 +434,7 @@ class TestIntegrity:
         ({"type": "photo", "files": [spec(PHOTO), spec(PHOTO)]}, "重复"),
         ({"type": "photo", "files": [{**spec(PHOTO), "sha256": "abc"}]}, "SHA-256"),
         ({"type": "photo", "files": [spec(PHOTO)], "meta": {"created_at": "2026-10-03"}}, "时区"),
+        ({"type": "photo", "files": [spec(PHOTO)], "meta": {"subtypes": ["selfie"]}}, "selfie"),
     ],
 )
 def test_create_validation(auth_client, body, message):
@@ -493,3 +495,11 @@ def test_cleanup_upload_sessions(auth_client, settings):
     assert UploadSession.objects.get(id=expired["id"]).status == UploadStatus.EXPIRED
     assert not (settings.UPLOADS_ROOT / expired["id"]).exists()
     assert (settings.UPLOADS_ROOT / active["id"]).exists()
+
+
+def test_subtypes_are_normalized(auth_client):
+    """去重、按固定顺序排列；带 burst_id 时补上 burst。"""
+    body = photo_body(subtypes=["hdr", "screenshot", "hdr"], burst_id="B-1")
+    asset = Asset.objects.get(id=backup(auth_client, {"original": PHOTO}, body))
+    assert asset.subtypes == ["screenshot", "hdr", "burst"]
+    assert asset.burst_id == "B-1"

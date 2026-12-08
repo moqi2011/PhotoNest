@@ -209,6 +209,7 @@ class TestLivePhoto:
         asset, results = self.make(user, tmp_path)
         assert results == {"metadata": "done", "thumbs": "done", "live_video": "done"}
         assert asset.duration_ms == pytest.approx(2000, abs=100)
+        assert asset.subtypes == ["live"]
 
         mp4 = self.live_mp4(asset)
         streams = ffprobe(mp4)["streams"]
@@ -251,6 +252,93 @@ class TestVideo:
         assert asset.latitude == pytest.approx(18.2528)
         thumb = Derivative.objects.get(blob_id=asset.primary_sha256, kind="thumb")
         assert webp_size(thumb.path) == (203, 360)  # 360 × 360/640 = 202.5，libvips 四舍五入
+
+
+# ---------------------------------------------------------------------------
+# 子类型
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("exif", "expected"),
+    [
+        ({}, set()),
+        ({"CustomRendered": 0}, set()),
+        ({"CustomRendered": 2}, {"hdr"}),
+        ({"CustomRendered": 3}, {"hdr"}),
+        ({"CustomRendered": 4}, set()),  # HDR 照片保留的普通原图
+        ({"CustomRendered": 6}, {"panorama"}),
+        ({"CustomRendered": 7}, {"portrait", "hdr"}),
+        ({"CustomRendered": 8}, {"portrait"}),
+        ({"CustomRendered": "6"}, {"panorama"}),
+        ({"HDRImageType": 3}, {"hdr"}),
+        ({"HDRImageType": 4}, set()),
+        ({"UserComment": "Screenshot"}, {"screenshot"}),
+        ({"UserComment": "Shot on a sunny day"}, set()),
+        ({"ProjectionType": "equirectangular"}, {"panorama"}),
+        ({"ProjectionType": "cylindrical"}, {"panorama"}),
+    ],
+)
+def test_detect_subtypes(exif, expected):
+    assert media.detect_subtypes(exif) == expected
+
+
+@pytest.mark.parametrize(("fps", "slomo"), [(30, False), (60, False), (120, True), (240, True)])
+def test_detect_slomo_by_frame_rate(fps, slomo):
+    info = media.VideoInfo(
+        width=1920, height=1080, duration_ms=1000, codec="hevc", color_transfer="",
+        has_audio=True, frame_rate=float(fps),
+    )  # fmt: skip
+    assert ("slomo" in media.detect_subtypes({}, info)) is slomo
+
+
+def test_burst_uuid():
+    assert media.burst_uuid({"BurstUUID": "8F2B0C3A-1D4E"}) == "8F2B0C3A-1D4E"
+    assert media.burst_uuid({}) is None
+
+
+class TestSubtypes:
+    @pytest.mark.parametrize(
+        ("tags", "expected"),
+        [
+            ({"CustomRendered#": 6}, ["panorama"]),
+            ({"CustomRendered#": 7}, ["hdr", "portrait"]),
+            ({"UserComment": "Screenshot"}, ["screenshot"]),
+            ({"XMP-GPano:ProjectionType": "equirectangular"}, ["panorama"]),
+            (IPHONE_TAGS, []),
+        ],
+    )
+    def test_detected_from_photo(self, user, tmp_path, tags, expected):
+        jpeg = make_jpeg(tmp_path / "IMG_3000.JPG", 400, 300, tags=tags)
+        asset = make_asset(user, "photo", {"original": jpeg})
+        process_asset(str(asset.id))
+        asset.refresh_from_db()
+        assert asset.subtypes == expected
+
+    def test_merged_with_client_values(self, user, tmp_path):
+        """客户端上报的保留，加上检测出的，按固定顺序排列；重跑不重复。"""
+        jpeg = make_jpeg(tmp_path / "IMG_3001.JPG", 400, 300, tags={"CustomRendered#": 6})
+        asset = make_asset(user, "photo", {"original": jpeg})
+        Asset.objects.filter(id=asset.id).update(subtypes=["burst", "hdr"], burst_id="B-1")
+        process_asset(str(asset.id))
+        process_asset(str(asset.id), ["metadata"])
+        asset.refresh_from_db()
+        assert asset.subtypes == ["panorama", "hdr", "burst"]
+        assert asset.burst_id == "B-1"
+
+    def test_slomo_video(self, user, tmp_path):
+        mov = make_video(tmp_path / "IMG_3002.MOV", seconds=1, fps=120)
+        asset = make_asset(user, "video", {"original": mov})
+        process_asset(str(asset.id))
+        asset.refresh_from_db()
+        assert asset.subtypes == ["slomo"]
+
+    def test_normal_video(self, user, tmp_path):
+        mov = make_video(tmp_path / "IMG_3003.MOV", seconds=1)
+        asset = make_asset(user, "video", {"original": mov})
+        process_asset(str(asset.id))
+        asset.refresh_from_db()
+        assert asset.subtypes == []
 
 
 # ---------------------------------------------------------------------------

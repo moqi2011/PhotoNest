@@ -176,6 +176,56 @@ def content_identifier(exif: dict[str, Any]) -> str | None:
     return str(value) if value else None
 
 
+# EXIF CustomRendered 中 Apple 使用的取值（ExifTool 的 Exif.pm）。
+# 4 是 HDR 照片保留的普通原图，不算 HDR
+_CUSTOM_RENDERED_SUBTYPES = {
+    2: ("hdr",),
+    3: ("hdr",),
+    6: ("panorama",),
+    7: ("portrait", "hdr"),
+    8: ("portrait",),
+}
+_APPLE_HDR_IMAGE = 3  # Apple MakerNote HDRImageType：3 = HDR 合成图，4 = 原图
+_PANORAMA_PROJECTIONS = {"equirectangular", "cylindrical"}  # XMP-GPano（安卓、全景相机）
+SLOMO_MIN_FPS = 100.0
+
+
+def _int_tag(exif: dict[str, Any], name: str) -> int | None:
+    value = exif.get(name)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value)
+    return None
+
+
+def detect_subtypes(exif: dict[str, Any], video: VideoInfo | None = None) -> set[str]:
+    """从文件本身能判断出的子类型（read_exif 的数值输出）。
+
+    只能补充客户端上报的值：延时摄影、电影效果、录屏、空间视频等文件中没有可靠标记，靠客户端上报。
+    """
+    found: set[str] = set()
+    found.update(_CUSTOM_RENDERED_SUBTYPES.get(_int_tag(exif, "CustomRendered") or 0, ()))
+    if _int_tag(exif, "HDRImageType") == _APPLE_HDR_IMAGE:
+        found.add("hdr")
+    # iOS 截屏的 EXIF UserComment 是 "Screenshot"
+    if str(exif.get("UserComment", "")).strip().lower() == "screenshot":
+        found.add("screenshot")
+    if str(exif.get("ProjectionType", "")).strip().lower() in _PANORAMA_PROJECTIONS:
+        found.add("panorama")
+    if video is not None and video.frame_rate is not None and video.frame_rate >= SLOMO_MIN_FPS:
+        found.add("slomo")
+    return found
+
+
+def burst_uuid(exif: dict[str, Any]) -> str | None:
+    """iPhone 连拍照片共有的 BurstUUID（Apple MakerNote）。"""
+    value = exif.get("BurstUUID")
+    return str(value)[:255] if value else None
+
+
 def text_tag(exif: dict[str, Any], tag: str, max_length: int) -> str:
     value = exif.get(tag)
     return str(value).strip()[:max_length] if value not in (None, "") else ""
@@ -276,6 +326,7 @@ class VideoInfo:
     codec: str
     color_transfer: str
     has_audio: bool
+    frame_rate: float | None = None
     raw: dict[str, Any] = field(repr=False, default_factory=dict)
 
     @property
@@ -326,8 +377,22 @@ def probe_video(path: Path) -> VideoInfo:
         codec=str(video.get("codec_name", "")),
         color_transfer=str(video.get("color_transfer", "")),
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
+        frame_rate=_frame_rate(video),
         raw=data,
     )
+
+
+def _frame_rate(stream: dict[str, Any]) -> float | None:
+    """平均帧率。iPhone 慢动作视频以 120/240 fps 存储，播放时由相册按标记放慢。"""
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        num, _, den = str(stream.get(key, "")).partition("/")
+        try:
+            rate = float(num) / float(den or 1)
+        except (ValueError, ZeroDivisionError):
+            continue
+        if rate > 0:
+            return rate
+    return None
 
 
 def _rotation(stream: dict[str, Any]) -> int:

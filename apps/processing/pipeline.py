@@ -24,6 +24,8 @@ from apps.library.models import (
     Derivative,
     DerivativeKind,
     FileRole,
+    Subtype,
+    normalize_subtypes,
 )
 from apps.library.signals import asset_ready
 
@@ -153,11 +155,24 @@ def step_metadata(asset: Asset) -> str:
         asset.latitude, asset.longitude = position
 
     display = _file(asset, FileRole.EDITED, FileRole.ORIGINAL) or original
+    video_info = None
     if asset.type == AssetType.VIDEO:
         info = media.probe_video(_blob_file(display.blob))
         asset.width, asset.height, asset.duration_ms = info.width, info.height, info.duration_ms
+        # 慢动作看原片的帧率：编辑导出的版本可能已转成 30 fps
+        video_info = info if display is original else media.probe_video(_blob_file(original.blob))
     else:
         asset.width, asset.height = media.image_size(_blob_file(display.blob))
+
+    if not asset.burst_id:
+        asset.burst_id = media.burst_uuid(exif) or ""
+    # 只增不减：客户端上报的子类型（上传时已写入）保留，加上从文件判断出的
+    implied = [Subtype.LIVE] if asset.type == AssetType.LIVE_PHOTO else []
+    if asset.burst_id:
+        implied.append(Subtype.BURST)
+    asset.subtypes = normalize_subtypes(
+        asset.subtypes, media.detect_subtypes(exif, video_info), implied
+    )
 
     if asset.type == AssetType.LIVE_PHOTO:
         live = _file(asset, FileRole.EDITED_LIVE_VIDEO, FileRole.LIVE_VIDEO)
@@ -189,6 +204,8 @@ def step_metadata(asset: Asset) -> str:
             "width",
             "height",
             "duration_ms",
+            "subtypes",
+            "burst_id",
             "updated_at",
         ]
     )

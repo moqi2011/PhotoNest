@@ -68,11 +68,12 @@ def make_video(
     hdr: bool = False,
     rotate: int = 0,
     tags: Mapping[str, object] | None = None,
+    fps: int = 30,
 ) -> Path:
     """带音轨的测试视频。hdr=True 时生成 10 位 HEVC + HLG（模拟 iPhone 的 HDR 视频）。"""
     cmd = [
         "ffmpeg", "-nostdin", "-v", "error", "-y",
-        "-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate=30:duration={seconds}",
+        "-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate={fps}:duration={seconds}",
         "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
         "-c:a", "aac", "-shortest",
     ]  # fmt: skip

@@ -25,7 +25,16 @@ from django.utils.dateparse import parse_datetime
 
 from apps.accounts.models import Device, User
 from apps.core import storage
-from apps.library.models import Asset, AssetFile, Blob, DeletedHash, FileRole
+from apps.library.models import (
+    Asset,
+    AssetFile,
+    AssetType,
+    Blob,
+    DeletedHash,
+    FileRole,
+    Subtype,
+    normalize_subtypes,
+)
 from apps.processing.tasks import process_asset
 
 from . import errors
@@ -246,6 +255,10 @@ def _new_asset(session: UploadSession, original: UploadFile) -> Asset:
     # 拍摄地当地日期：保留客户端时间的时区；没有时区时按服务器时区
     local_date = taken_at.date() if tz_offset is not None else timezone.localdate(taken_at)
     location = meta.get("location") or {}
+    burst_id = meta.get("burst_id") or ""
+    implied = [Subtype.LIVE] if session.asset_type == AssetType.LIVE_PHOTO else []
+    if burst_id:
+        implied.append(Subtype.BURST)
     return Asset.objects.create(
         owner=session.owner,
         type=session.asset_type,
@@ -255,8 +268,8 @@ def _new_asset(session: UploadSession, original: UploadFile) -> Asset:
         taken_at=taken_at,
         taken_tz_offset=tz_offset,
         local_date=local_date,
-        subtypes=meta.get("subtypes") or [],
-        burst_id=meta.get("burst_id") or "",
+        subtypes=normalize_subtypes(meta.get("subtypes") or [], implied),
+        burst_id=burst_id,
         latitude=location.get("lat"),
         longitude=location.get("lon"),
         is_favorite=bool(meta.get("is_favorite")),

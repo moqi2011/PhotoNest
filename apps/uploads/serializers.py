@@ -5,7 +5,7 @@ from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
 
 from apps.core.storage import is_sha256
-from apps.library.models import AssetType, FileRole
+from apps.library.models import AssetType, FileRole, Subtype
 
 
 class Sha256Field(serializers.CharField):
@@ -78,7 +78,10 @@ class AssetMetaSerializer(serializers.Serializer):
     location = LocationSerializer(required=False, allow_null=True)
     is_favorite = serializers.BooleanField(required=False, default=False)
     subtypes = serializers.ListField(
-        child=serializers.CharField(max_length=30), required=False, default=list, max_length=20
+        child=serializers.ChoiceField(Subtype.choices),
+        required=False,
+        default=list,
+        max_length=len(Subtype),
     )
     burst_id = serializers.CharField(max_length=255, required=False, allow_null=True)
 

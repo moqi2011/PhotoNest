@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from django.conf import settings
@@ -24,6 +25,31 @@ class AssetType(models.TextChoices):
     PHOTO = "photo", "照片"
     VIDEO = "video", "视频"
     LIVE_PHOTO = "live_photo", "实况照片"
+
+
+class Subtype(models.TextChoices):
+    """媒体子类型（文档 04 第 2.2 节）。前几项与 iOS 的 PHAssetMediaSubtype 对应。
+
+    顺序即保存顺序，与 normalize_subtypes 一致。
+    """
+
+    LIVE = "live", "实况"
+    SCREENSHOT = "screenshot", "截屏"
+    PANORAMA = "panorama", "全景"
+    HDR = "hdr", "HDR"
+    PORTRAIT = "portrait", "人像"
+    SPATIAL = "spatial", "空间照片/视频"
+    SLOMO = "slomo", "慢动作"
+    TIMELAPSE = "timelapse", "延时摄影"
+    CINEMATIC = "cinematic", "电影效果"
+    SCREEN_RECORDING = "screen_recording", "录屏"
+    BURST = "burst", "连拍"
+
+
+def normalize_subtypes(*groups: Iterable[str]) -> list[str]:
+    """合并多组子类型：去重、去掉未知值，按 Subtype 的定义顺序排列。"""
+    present = {s for group in groups for s in group}
+    return [s for s in Subtype.values if s in present]
 
 
 class FileRole(models.TextChoices):
@@ -85,6 +111,7 @@ class Asset(models.Model):
     width = models.IntegerField(null=True, blank=True)
     height = models.IntegerField(null=True, blank=True)
     duration_ms = models.IntegerField(null=True, blank=True)
+    # 取值见 Subtype；不在数据库层约束，以便将来增加新值不需要迁移
     subtypes = ArrayField(models.CharField(max_length=30), default=list, blank=True)
     burst_id = models.CharField(max_length=255, blank=True)
     camera_make = models.CharField(max_length=100, blank=True)
