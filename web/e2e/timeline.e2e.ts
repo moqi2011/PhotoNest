@@ -32,7 +32,7 @@ function monthHeading(page: Page, date: string) {
   return page.getByRole('heading', { level: 2, name: monthTitle(date), exact: true })
 }
 
-/** 视口里的缩略图都已加载（naturalWidth > 0），没有残留的占位 */
+/** 视口里有缩略图、全部加载完成（naturalWidth > 0），没有残留的占位 */
 async function expectViewportLoaded(page: Page): Promise<void> {
   await expect
     .poll(
@@ -49,20 +49,14 @@ async function expectViewportLoaded(page: Page): Promise<void> {
           )
           const placeholders = [...document.querySelectorAll('.placeholder')].filter(inView)
           return {
-            images: images.length,
-            loaded: images.filter((img) => img.complete && img.naturalWidth > 0).length,
             placeholders: placeholders.length,
+            images: images.length > 0,
+            allLoaded: images.every((img) => img.complete && img.naturalWidth > 0),
           }
         }),
       { timeout: 15_000 },
     )
-    .toEqual(expect.objectContaining({ placeholders: 0, images: expect.any(Number) }))
-  const { images, loaded } = await page.evaluate(() => {
-    const all = [...document.querySelectorAll<HTMLImageElement>('.tile img')]
-    return { images: all.length, loaded: all.filter((i) => i.naturalWidth > 0).length }
-  })
-  expect(images).toBeGreaterThan(0)
-  expect(loaded).toBe(images)
+    .toEqual({ placeholders: 0, images: true, allLoaded: true })
 }
 
 async function scrollBy(page: Page, dy: number): Promise<void> {
@@ -167,9 +161,12 @@ test('上方的月份加载完成后，视口内容不跳动', async ({ page }, 
 
   // 上方的月份进入虚拟滚动的预渲染范围才会请求。窄屏上一个月就能占满这个范围，
   // 所以一点点往上滚，直到有更新的月份在等待加载（它还在视口上方，看不到）
-  for (let i = 0; i < 40 && held.length === 0; i++) {
-    await scrollBy(page, -120)
-    await page.waitForTimeout(250)
+  // 照片多的月份在窄屏上很高，一直滚到有请求被扣住或到顶为止
+  for (let i = 0; i < 200 && held.length === 0; i++) {
+    const top = await page.getByTestId('timeline').evaluate((el) => el.scrollTop)
+    if (top === 0) break
+    await scrollBy(page, -150)
+    await page.waitForTimeout(200)
   }
   expect(held.length).toBeGreaterThan(0)
 

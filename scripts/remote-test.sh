@@ -50,8 +50,9 @@ run_e2e() {
   ssh "$HOST" "cd '${DIR}' && ${COMPOSE_E2E} down -v --remove-orphans >/dev/null 2>&1; rm -rf web/e2e-results && mkdir -p web/e2e-results" || true
   run_service "$COMPOSE_E2E" e2e "$@" || status=$?
   if [ "$status" -ne 0 ]; then
-    echo "==> 服务日志（最后 40 行）"
-    ssh "$HOST" "cd '${DIR}' && ${COMPOSE_E2E} logs --tail 40 seed api nginx" || true
+    echo "==> 服务日志：错误与非 2xx 响应（最后 60 行）"
+    ssh "$HOST" "cd '${DIR}' && ${COMPOSE_E2E} logs --no-color api nginx 2>&1 | grep -E '\" [45][0-9][0-9] | [45][0-9][0-9]\$|rror|Traceback|WORKER|Killed|emerg|crit' | tail -60" || true
+    ssh "$HOST" "cd '${DIR}' && ${COMPOSE_E2E} ps -a --format '{{.Service}} {{.Status}}'" || true
   fi
   ssh "$HOST" "cd '${DIR}' && ${COMPOSE_E2E} down -v --remove-orphans >/dev/null 2>&1" || true
   echo "==> 拷回测试结果到 web/e2e-results"

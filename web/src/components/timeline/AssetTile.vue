@@ -6,6 +6,7 @@ import { formatDuration } from '@/timeline/format'
 import { thumbhashDataUrl } from '@/timeline/thumbhash'
 
 const props = defineProps<{ asset: AssetListItem; width: number; height: number }>()
+defineEmits<{ open: [] }>()
 
 const loaded = ref(false)
 const failed = ref(false)
@@ -19,11 +20,16 @@ const duration = computed(() =>
   <div
     class="tile absolute overflow-hidden bg-gray-200 dark:bg-gray-700"
     :data-asset-id="asset.id"
+    role="button"
+    tabindex="0"
+    :aria-label="asset.local_date"
     :style="{
       width: `${width}px`,
       height: `${height}px`,
       backgroundImage: placeholder ? `url(${placeholder})` : undefined,
     }"
+    @click="$emit('open')"
+    @keydown.enter="$emit('open')"
   >
     <img
       v-if="asset.urls.thumb && !failed"
@@ -44,8 +50,15 @@ const duration = computed(() =>
 
 <style scoped>
 .tile {
+  cursor: pointer;
   background-size: cover;
   background-position: center;
+}
+
+.tile:focus-visible {
+  outline: 3px solid #3b82f6;
+  outline-offset: 2px;
+  z-index: 1;
 }
 
 .badge {

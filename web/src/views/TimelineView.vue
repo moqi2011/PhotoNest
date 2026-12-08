@@ -10,10 +10,12 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { NButton, NEmpty, NResult, NSpin } from 'naive-ui'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 
 import type { AssetListItem } from '@/api/types'
 import AssetTile from '@/components/timeline/AssetTile.vue'
 import TimeScrubber from '@/components/timeline/TimeScrubber.vue'
+import PhotoViewer from '@/components/viewer/PhotoViewer.vue'
 import { useElementSize } from '@/composables/useElementSize'
 import { fetchMonth, fetchMonths, timelineKeys } from '@/timeline/api'
 import { formatDay, formatMonth } from '@/timeline/format'
@@ -189,6 +191,65 @@ function retry(monthKey: string): void {
   if (month) void loadMonth(month)
 }
 
+// ---- 大图查看 -----------------------------------------------------------------
+// 地址栏 ?asset=<id> 表示正在看哪一张：刷新、分享链接能回到这张，浏览器后退关闭查看器
+
+const route = useRoute()
+const router = useRouter()
+const viewerId = computed(() => (typeof route.query.asset === 'string' ? route.query.asset : null))
+/** 查看器是从时间线点开的（push 了一条历史记录），关闭时后退即可 */
+let pushedHistory = false
+let lastViewed: string | null = null
+
+function queryWith(asset: string | null) {
+  const rest = { ...route.query }
+  delete rest.asset
+  return asset ? { ...rest, asset } : rest
+}
+
+function openAsset(id: string): void {
+  pushedHistory = true
+  void router.push({ query: queryWith(id) })
+}
+
+function onViewerChange(id: string): void {
+  lastViewed = id
+  void router.replace({ query: queryWith(id) })
+}
+
+function onViewerClose(id: string | null): void {
+  if (id) lastViewed = id
+  if (pushedHistory) router.back()
+  else void router.replace({ query: queryWith(null) })
+}
+
+function onViewerLoadMonth(key: string): void {
+  const month = monthByKey.value.get(key)
+  if (month && !failedMonths.value.has(key)) void loadMonth(month)
+}
+
+/** 关闭查看器后，最后看的那张如果不在视口里，滚动到它 */
+function reveal(id: string): void {
+  const index = timeline.value.items.findIndex(
+    (item) => item.kind === 'row' && item.tiles.some((tile) => tile.item.id === id),
+  )
+  if (index < 0) return
+  const el = scroller.value
+  const item = virtualizer.value.measurementsCache[index]
+  if (el && item && item.start >= el.scrollTop && item.end <= el.scrollTop + el.clientHeight) return
+  virtualizer.value.scrollToIndex(index, { align: 'center' })
+}
+
+watch(viewerId, (id, previous) => {
+  if (id) {
+    lastViewed = id
+    return
+  }
+  pushedHistory = false
+  const last = lastViewed ?? previous
+  if (last) void nextTick(() => reveal(last))
+})
+
 /** 未加载月份的灰色背景：与照片行等高的横条 */
 const placeholderPattern = computed(() => {
   const { rowHeight, gap } = geometry.value
@@ -240,11 +301,21 @@ const placeholderPattern = computed(() => {
               :width="tile.width"
               :height="item.height - GAP"
               :style="{ left: `${tile.x}px` }"
+              @open="openAsset(tile.item.id)"
             />
           </div>
         </div>
       </div>
     </div>
+
+    <PhotoViewer
+      :months="months"
+      :assets="loadedAssets"
+      :asset-id="viewerId"
+      @load-month="onViewerLoadMonth"
+      @change="onViewerChange"
+      @close="onViewerClose"
+    />
 
     <TimeScrubber
       v-if="months.length > 0"
