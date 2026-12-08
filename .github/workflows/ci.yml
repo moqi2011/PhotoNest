@@ -6,31 +6,29 @@ on:
   pull_request:
 
 jobs:
+  # 与 scripts/remote-test.sh 相同：在测试镜像中运行（libvips、ExifTool、FFmpeg 与生产一致）
   backend:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_DB: photonest
-          POSTGRES_USER: photonest
-          POSTGRES_PASSWORD: photonest
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U photonest"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgres://photonest:photonest@localhost:5432/photonest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - name: ruff + mypy + pytest（PostgreSQL）
+        run: docker compose -f deploy/docker-compose.test.yml run --rm --build test
+      - name: 清理
+        if: always()
+        run: docker compose -f deploy/docker-compose.test.yml down --remove-orphans
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
-          enable-cache: true
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy .
-      - run: uv run pytest
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: 接口类型、类型检查、lint、格式、单元测试、构建
+        run: npm run check

@@ -78,3 +78,18 @@ ENV DJANGO_STATIC_ROOT=/app/staticfiles \
 
 ENTRYPOINT ["deploy/docker-entrypoint.sh"]
 CMD ["api"]
+
+# ---------------------------------------------------------------------------
+# Web 前端的检查（scripts/remote-test.sh web）：接口类型、类型检查、lint、格式、单元测试、构建
+
+FROM node:22-slim AS web-test
+
+RUN mkdir -p /app/web && chown -R node:node /app
+USER node
+WORKDIR /app/web
+COPY --chown=node:node web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+# 检查 src/api/schema.d.ts 与导出的 OpenAPI 文档一致
+COPY --chown=node:node docs/api /app/docs/api
+COPY --chown=node:node web ./
+CMD ["npm", "run", "check"]
