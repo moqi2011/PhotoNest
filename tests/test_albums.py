@@ -55,6 +55,18 @@ class TestCrud:
         assert [a["id"] for a in data["results"]] == [first["id"], second["id"]]
         assert data["results"][0]["asset_count"] == 1
 
+    def test_list_pagination(self, auth_client):
+        for title in "ABC":
+            create_album(auth_client, title=title)
+        data = auth_client.get("/api/v1/albums", {"page_size": 2}).json()
+        assert data["count"] == 3
+        assert len(data["results"]) == 2
+        assert data["next"] is not None
+        data = auth_client.get("/api/v1/albums", {"page_size": 2, "page": 2}).json()
+        assert [a["title"] for a in data["results"]] == ["A"]
+        assert auth_client.get("/api/v1/albums", {"page_size": 0}).status_code == 400
+        assert auth_client.get("/api/v1/albums", {"page_size": 201}).status_code == 400
+
     def test_shared_with_me_is_empty_for_now(self, auth_client):
         create_album(auth_client)
         data = auth_client.get("/api/v1/albums", {"scope": "shared_with_me"}).json()

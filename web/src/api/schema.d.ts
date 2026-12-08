@@ -159,6 +159,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 批量下载第一步：登记要下载的照片，返回下载地址。
+         *
+         *     有任何一张不存在或不是自己的照片时返回 404（与批量操作一样）。
+         *     浏览器打开返回的地址即开始下载，zip 边生成边发送，不受照片总大小限制。
+         */
+        post: operations["assets_download_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/download/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 批量下载第二步：按第一步登记的照片生成 zip。链接 10 分钟内有效，只能由同一用户使用。 */
+        get: operations["assets_download_archive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/csrf": {
         parameters: {
             query?: never;
@@ -583,10 +622,11 @@ export interface components {
          * @description * `favorite` - favorite
          *     * `unfavorite` - unfavorite
          *     * `delete` - delete
+         *     * `restore` - restore
          *     * `add_to_album` - add_to_album
          * @enum {string}
          */
-        BatchActionEnum: "favorite" | "unfavorite" | "delete" | "add_to_album";
+        BatchActionEnum: "favorite" | "unfavorite" | "delete" | "restore" | "add_to_album";
         BatchRequest: {
             action: components["schemas"]["BatchActionEnum"];
             asset_ids: string[];
@@ -662,6 +702,15 @@ export interface components {
             /** Format: uri */
             previous: string | null;
             results: components["schemas"]["Device"][];
+        };
+        DownloadRequestRequest: {
+            asset_ids: string[];
+        };
+        DownloadTicket: {
+            /** @description 用浏览器打开（GET）即开始下载 zip；只能由同一用户使用 */
+            url: string;
+            /** @description 有效期（秒） */
+            expires_in: number;
         };
         Features: {
             ai: boolean;
@@ -851,6 +900,8 @@ export interface operations {
     albums_list: {
         parameters: {
             query?: {
+                page?: number;
+                page_size?: number;
                 /**
                  * @description * `mine` - mine
                  *     * `shared_with_me` - shared_with_me
@@ -1237,6 +1288,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BucketList"];
+                };
+            };
+        };
+    };
+    assets_download_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadRequestRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadTicket"];
+                };
+            };
+        };
+    };
+    assets_download_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
         };

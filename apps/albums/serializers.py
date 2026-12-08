@@ -6,6 +6,7 @@ from django.conf import settings
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from apps.core.pagination import StandardPagination
 from apps.core.serializers import APIModelSerializer
 from apps.library.serializers import MediaUrlsSerializer
 
@@ -68,6 +69,11 @@ class AlbumUpdateSerializer(AlbumCreateSerializer):
 
 class AlbumListQuerySerializer(serializers.Serializer):
     scope = serializers.ChoiceField(["mine", "shared_with_me"], required=False, default="mine")
+    # 由 StandardPagination 读取；列在这里是为了校验并写进 OpenAPI
+    page = serializers.IntegerField(required=False, min_value=1)
+    page_size = serializers.IntegerField(
+        required=False, min_value=1, max_value=StandardPagination.max_page_size
+    )
 
 
 class AlbumAssetsQuerySerializer(serializers.Serializer):

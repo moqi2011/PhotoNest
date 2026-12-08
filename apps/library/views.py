@@ -7,10 +7,13 @@ from uuid import UUID
 
 from django.db.models import Count, DateField, F, QuerySet
 from django.db.models.functions import Trunc
-from django.http import FileResponse, HttpResponse, HttpResponseBase
+from django.http import FileResponse, HttpResponse, HttpResponseBase, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
+from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework.exceptions import NotFound
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -180,3 +183,46 @@ class AssetDownloadView(AssetMixin, APIView):
             services.download_name(original),
             services.content_type(original),
         )
+
+
+class AssetDownloadRequestView(APIView):
+    @extend_schema(
+        operation_id="assets_download_request",
+        request=serializers.DownloadRequestSerializer,
+        responses=serializers.DownloadTicketSerializer,
+    )
+    def post(self, request: Request) -> Response:
+        """批量下载第一步：登记要下载的照片，返回下载地址。
+
+        有任何一张不存在或不是自己的照片时返回 404（与批量操作一样）。
+        浏览器打开返回的地址即开始下载，zip 边生成边发送，不受照片总大小限制。
+        """
+        data = serializers.DownloadRequestSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        token = services.create_download(request_user(request), data.validated_data["asset_ids"])
+        url = reverse("asset-download-archive", kwargs={"token": token})
+        return Response({"url": url, "expires_in": services.DOWNLOAD_TTL})
+
+
+class AssetDownloadArchiveView(APIView):
+    content_negotiation_class = FileContentNegotiation
+
+    @extend_schema(
+        operation_id="assets_download_archive",
+        responses={(200, "application/zip"): OpenApiTypes.BINARY},
+    )
+    def get(self, request: Request, token: str) -> HttpResponseBase:
+        """批量下载第二步：按第一步登记的照片生成 zip。链接 10 分钟内有效，只能由同一用户使用。"""
+        entries = services.download_entries(request_user(request), token)
+        if entries is None:
+            raise NotFound("下载链接无效或已过期，请重新下载")
+        stamp = timezone.localtime().strftime("%Y%m%d-%H%M%S")
+        response = StreamingHttpResponse(
+            services.aiter_in_thread(services.stream_zip(entries)),
+            content_type="application/zip",
+        )
+        response["Content-Disposition"] = f'attachment; filename="PhotoNest-{stamp}.zip"'
+        response["Cache-Control"] = "private, no-store"
+        # 不让 Nginx 先把整个 zip 缓存到磁盘再转发（默认最多 1GB 临时文件，超过后会限速）
+        response["X-Accel-Buffering"] = "no"
+        return response

@@ -191,7 +191,8 @@ class AssetUpdateSerializer(serializers.Serializer):
         return parsed
 
 
-BATCH_ACTIONS = ("favorite", "unfavorite", "delete", "add_to_album")
+# delete 移入回收站；restore 从回收站恢复（Web 删除后的“撤销”，回收站页面在 M2）
+BATCH_ACTIONS = ("favorite", "unfavorite", "delete", "restore", "add_to_album")
 
 
 class BatchSerializer(serializers.Serializer):
@@ -209,3 +210,14 @@ class BatchSerializer(serializers.Serializer):
 
 class BatchResultSerializer(serializers.Serializer):
     updated = serializers.IntegerField()
+
+
+class DownloadRequestSerializer(serializers.Serializer):
+    asset_ids = serializers.ListField(
+        child=serializers.UUIDField(), min_length=1, max_length=settings.BATCH_MAX_ITEMS
+    )
+
+
+class DownloadTicketSerializer(serializers.Serializer):
+    url = serializers.CharField(help_text="用浏览器打开（GET）即开始下载 zip；只能由同一用户使用")
+    expires_in = serializers.IntegerField(help_text="有效期（秒）")

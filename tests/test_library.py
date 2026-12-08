@@ -3,16 +3,23 @@
 import base64
 import hashlib
 import io
+import os
+import re
 import zipfile
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from asgiref.sync import async_to_sync
+from django.core.cache import cache
 from django.http import Http404
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from apps.albums.models import Album, AlbumAsset
 from apps.core import files as core_files
+from apps.core import storage
 from apps.core.storage import VOLUME_MARKER
 from apps.library.models import Asset
 
@@ -383,6 +390,28 @@ class TestBatch:
         assert Asset.objects.filter(deleted_at__isnull=False).count() == 2
         assert ids(auth_client.get("/api/v1/assets")) == []
 
+    def test_restore(self, auth_client, user, other_user):
+        a, b = library_asset(user, T0), library_asset(user, T0)
+        self.post(auth_client, action="delete", asset_ids=[str(a.id), str(b.id)])
+        response = self.post(auth_client, action="restore", asset_ids=[str(a.id)])
+        assert response.json() == {"updated": 1}
+        assert ids(auth_client.get("/api/v1/assets")) == [str(a.id)]
+
+        # 不在回收站中的、别人的：整批不执行
+        theirs = library_asset(other_user, T0, deleted_at=timezone.now())
+        response = self.post(
+            auth_client, action="restore", asset_ids=[str(a.id), str(b.id), str(theirs.id)]
+        )
+        assert response.status_code == 404
+        assert set(response.json()["error"]["details"]["asset_ids"]) == {
+            str(a.id),
+            str(theirs.id),
+        }
+        b.refresh_from_db()
+        theirs.refresh_from_db()
+        assert b.deleted_at is not None
+        assert theirs.deleted_at is not None
+
     def test_any_foreign_id_rejects_whole_batch(self, auth_client, user, other_user):
         mine = library_asset(user, T0)
         theirs = library_asset(other_user, T0)
@@ -507,6 +536,125 @@ class TestFiles:
         for role, name in (("original", "IMG_1234.HEIC"), ("live_video", "IMG_1234.MOV")):
             blob = files[role].blob
             assert hashlib.sha256(archive.read(name)).hexdigest() == blob.sha256
+
+
+def consume(response) -> bytes:
+    async def read() -> bytes:
+        return b"".join([chunk async for chunk in response.streaming_content])
+
+    return async_to_sync(read)()
+
+
+class TestBatchDownload:
+    """批量下载：先登记得到地址，再按地址边生成边下载 zip。"""
+
+    def request(self, client, asset_ids):
+        return client.post("/api/v1/assets/download", {"asset_ids": asset_ids}, format="json")
+
+    def archive(self, client, url) -> tuple[Any, zipfile.ZipFile]:
+        response = client.get(url)
+        assert response.status_code == 200, response.content
+        # 生产环境（ASGI）必须是异步迭代器，否则 Django 会先把整个 zip 读进内存
+        assert response.is_async
+        return response, zipfile.ZipFile(io.BytesIO(consume(response)))
+
+    def named(self, asset, **names):
+        for file in asset.files.all():
+            file.filename = names[file.role]
+            file.save()
+        return asset
+
+    def test_zip_contains_originals_in_requested_order(self, auth_client, user):
+        photo = self.named(library_asset(user, T0, write_files=True), original="IMG_0002.HEIC")
+        live = self.named(
+            library_asset(
+                user, T0, type="live_photo", roles=("original", "live_video"), write_files=True
+            ),
+            original="IMG_0001.HEIC",
+            live_video="IMG_0001.MOV",
+        )
+        # 同名文件
+        twin = self.named(library_asset(user, T0, write_files=True), original="IMG_0002.HEIC")
+
+        ticket = self.request(auth_client, [str(live.id), str(photo.id), str(twin.id)])
+        assert ticket.status_code == 200
+        assert ticket.json()["expires_in"] == 600
+        response, archive = self.archive(auth_client, ticket.json()["url"])
+
+        assert response["Content-Type"] == "application/zip"
+        assert re.match(
+            r'attachment; filename="PhotoNest-\d{8}-\d{6}\.zip"', response["Content-Disposition"]
+        )
+        assert response["X-Accel-Buffering"] == "no"
+        assert archive.namelist() == [
+            "IMG_0001.HEIC",
+            "IMG_0001.MOV",
+            "IMG_0002.HEIC",
+            "IMG_0002 (2).HEIC",
+        ]
+        assert archive.testzip() is None
+        for asset, name in ((photo, "IMG_0002.HEIC"), (twin, "IMG_0002 (2).HEIC")):
+            blob = asset.files.get().blob
+            assert hashlib.sha256(archive.read(name)).hexdigest() == blob.sha256
+        # 文件时间为拍摄地当地时间（T0 + 8 小时）
+        local = T0 + timedelta(hours=8)
+        assert archive.getinfo("IMG_0002.HEIC").date_time[:5] == local.timetuple()[:5]
+
+    def test_large_file_is_streamed_in_chunks(self, auth_client, user, settings):
+        asset = library_asset(user, T0, write_files=True)
+        blob = asset.files.get().blob
+        path = storage.blob_path(blob.sha256, blob.ext)
+        path.write_bytes(os.urandom(3 * 1024 * 1024 + 17))
+        url = self.request(auth_client, [str(asset.id)]).json()["url"]
+        response = auth_client.get(url)
+
+        async def chunks() -> list[int]:
+            return [len(chunk) async for chunk in response.streaming_content]
+
+        sizes = async_to_sync(chunks)()
+        assert sum(sizes) == len(consume(auth_client.get(url)))
+        # 按 1MB 分块发送，没有一次读完
+        assert len(sizes) >= 4
+        assert max(sizes) <= 1024 * 1024 + 1024
+
+    def test_foreign_or_trashed_rejects_whole_request(self, auth_client, user, other_user):
+        mine = library_asset(user, T0, write_files=True)
+        theirs = library_asset(other_user, T0, write_files=True)
+        trashed = library_asset(user, T0, write_files=True, deleted_at=timezone.now())
+        response = self.request(auth_client, [str(mine.id), str(theirs.id), str(trashed.id)])
+        assert response.status_code == 404
+        assert set(response.json()["error"]["details"]["asset_ids"]) == {
+            str(theirs.id),
+            str(trashed.id),
+        }
+
+    def test_link_is_bound_to_user_and_expires(self, auth_client, user, other_user):
+        asset = library_asset(user, T0, write_files=True)
+        url = self.request(auth_client, [str(asset.id)]).json()["url"]
+
+        other = APIClient()
+        other.force_authenticate(other_user)
+        response = other.get(url)
+        assert response.status_code == 404
+        assert response["Content-Type"] == "application/json"
+        assert APIClient().get(url).status_code in (401, 403)
+
+        assert auth_client.get("/api/v1/assets/download/not-a-token").status_code == 404
+        cache.clear()  # 过期
+        assert auth_client.get(url).status_code == 404
+
+    def test_assets_deleted_after_request_are_skipped(self, auth_client, user):
+        a = self.named(library_asset(user, T0, write_files=True), original="A.HEIC")
+        b = self.named(library_asset(user, T0, write_files=True), original="B.HEIC")
+        url = self.request(auth_client, [str(a.id), str(b.id)]).json()["url"]
+        auth_client.post(
+            "/api/v1/assets/batch", {"action": "delete", "asset_ids": [str(b.id)]}, format="json"
+        )
+        _, archive = self.archive(auth_client, url)
+        assert archive.namelist() == ["A.HEIC"]
+
+    def test_empty_request(self, auth_client):
+        assert self.request(auth_client, []).status_code == 400
 
 
 # ---------------------------------------------------------------------------

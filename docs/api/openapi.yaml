@@ -9,6 +9,17 @@ paths:
       description: 我的相册，最近更新的在前，page/page_size 分页。共享相册（shared_with_me）在 M2 实现。
       parameters:
       - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+      - in: query
         name: scope
         schema:
           enum:
@@ -513,6 +524,55 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BucketList'
+          description: ''
+  /api/v1/assets/download:
+    post:
+      operationId: assets_download_request
+      description: |-
+        批量下载第一步：登记要下载的照片，返回下载地址。
+
+        有任何一张不存在或不是自己的照片时返回 404（与批量操作一样）。
+        浏览器打开返回的地址即开始下载，zip 边生成边发送，不受照片总大小限制。
+      tags:
+      - assets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DownloadRequestRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadTicket'
+          description: ''
+  /api/v1/assets/download/{token}:
+    get:
+      operationId: assets_download_archive
+      description: 批量下载第二步：按第一步登记的照片生成 zip。链接 10 分钟内有效，只能由同一用户使用。
+      parameters:
+      - in: path
+        name: token
+        schema:
+          type: string
+        required: true
+      tags:
+      - assets
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
           description: ''
   /api/v1/auth/csrf:
     get:
@@ -1283,12 +1343,14 @@ components:
       - favorite
       - unfavorite
       - delete
+      - restore
       - add_to_album
       type: string
       description: |-
         * `favorite` - favorite
         * `unfavorite` - unfavorite
         * `delete` - delete
+        * `restore` - restore
         * `add_to_album` - add_to_album
     BatchRequest:
       type: object
@@ -1481,6 +1543,30 @@ components:
       - next
       - previous
       - results
+    DownloadRequestRequest:
+      type: object
+      properties:
+        asset_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 1000
+          minItems: 1
+      required:
+      - asset_ids
+    DownloadTicket:
+      type: object
+      properties:
+        url:
+          type: string
+          description: 用浏览器打开（GET）即开始下载 zip；只能由同一用户使用
+        expires_in:
+          type: integer
+          description: 有效期（秒）
+      required:
+      - expires_in
+      - url
     Features:
       type: object
       properties:
