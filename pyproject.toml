@@ -41,7 +41,9 @@ package = false
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "photonest.settings.test"
 testpaths = ["tests"]
-addopts = "--strict-markers -ra"
+# 性能测试数据量大，默认跳过；用 -m perf 单独运行（命令行的 -m 覆盖这里的）
+addopts = "--strict-markers -ra -m 'not perf'"
+markers = ["perf: 5 万条数据的性能测试（开发计划 M1a 第 3 周）"]
 filterwarnings = ["error::RuntimeWarning"]
 
 [tool.ruff]

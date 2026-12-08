@@ -9,6 +9,8 @@ ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.
 
 # base 中 SECRET_KEY 为空时 JWT 签名密钥也为空，这里跟随开发用的 SECRET_KEY
 SIMPLE_JWT["SIGNING_KEY"] = env("JWT_SIGNING_KEY", default="") or SECRET_KEY
+SIGNED_URL_SECRET = env("SIGNED_URL_SECRET", default="dev-signed-url-secret")
+DERIVED_KEY = env("PHOTONEST_DERIVED_KEY", default="dev-derived-key")
 
 REST_FRAMEWORK["DEFAULT_RENDERER_CLASSES"] = [
     "rest_framework.renderers.JSONRenderer",

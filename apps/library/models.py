@@ -52,6 +52,13 @@ def normalize_subtypes(*groups: Iterable[str]) -> list[str]:
     return [s for s in Subtype.values if s in present]
 
 
+class EditableField(models.TextChoices):
+    """可以手动修正的元数据。"""
+
+    TAKEN_AT = "taken_at", "拍摄时间"
+    LOCATION = "location", "位置"
+
+
 class FileRole(models.TextChoices):
     ORIGINAL = "original", "原始文件"
     LIVE_VIDEO = "live_video", "实况视频"
@@ -125,6 +132,8 @@ class Asset(models.Model):
     is_favorite = models.BooleanField(default=False)
     thumbhash = models.BinaryField(null=True, blank=True)
     processing = models.JSONField(default=dict, blank=True)
+    # 用户手动修正过的字段（EditableField），重跑元数据时不覆盖
+    edited_fields = ArrayField(models.CharField(max_length=30), default=list, blank=True)
 
     source_asset = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -150,7 +159,7 @@ class Asset(models.Model):
             models.Index(
                 "owner",
                 models.F("taken_at").desc(),
-                "id",
+                models.F("id").desc(),
                 name="asset_timeline",
                 condition=Q(deleted_at__isnull=True),
             ),

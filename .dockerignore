@@ -8,6 +8,8 @@
 .pytest_cache
 var/
 docs/
+# 测试要与导出的 OpenAPI 文档比对（tests/test_openapi.py）
+!docs/api/
 web/
 ios/
 deploy/.env

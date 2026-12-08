@@ -23,6 +23,7 @@ from apps.library.models import (
     Blob,
     Derivative,
     DerivativeKind,
+    EditableField,
     FileRole,
     Subtype,
     normalize_subtypes,
@@ -149,9 +150,11 @@ def step_metadata(asset: Asset) -> str:
     asset.camera_make = media.text_tag(exif, "Make", 100)
     asset.camera_model = media.text_tag(exif, "Model", 100)
     asset.lens_model = media.text_tag(exif, "LensModel", 255)
-    apply_capture_time(asset, media.capture_time(exif))
+    # 用户手动修正过的拍摄时间、位置以用户的为准
+    if EditableField.TAKEN_AT not in asset.edited_fields:
+        apply_capture_time(asset, media.capture_time(exif))
     position = media.gps_position(exif)
-    if position is not None:
+    if position is not None and EditableField.LOCATION not in asset.edited_fields:
         asset.latitude, asset.longitude = position
 
     display = _file(asset, FileRole.EDITED, FileRole.ORIGINAL) or original

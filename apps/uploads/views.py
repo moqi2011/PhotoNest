@@ -9,9 +9,9 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import Device, User
+from apps.accounts.models import Device
 from apps.accounts.tokens import DEVICE_CLAIM
-from apps.core.permissions import OwnedQuerySetMixin
+from apps.core.permissions import OwnedQuerySetMixin, request_user
 
 from . import services
 from .models import UploadSession
@@ -24,20 +24,13 @@ from .serializers import (
 )
 
 
-def _user(request: Request) -> User:
-    user = request.user
-    if not isinstance(user, User):  # IsAuthenticated 已保证，这里只为类型收窄
-        raise TypeError("需要已登录用户")
-    return user
-
-
 def _device(request: Request) -> Device | None:
     """iOS 请求的 JWT 中带有 device_id；Web（Session）请求没有设备。"""
     auth = request.auth
     device_id = auth.get(DEVICE_CLAIM) if hasattr(auth, "get") else None
     if not device_id:
         return None
-    return Device.objects.filter(id=device_id, user=_user(request)).first()
+    return Device.objects.filter(id=device_id, user=request_user(request)).first()
 
 
 def session_payload(session: UploadSession) -> dict[str, Any]:
@@ -71,7 +64,7 @@ class UploadCheckView(APIView):
     def post(self, request: Request) -> Response:
         serializer = CheckRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        results = services.check_items(_user(request), serializer.validated_data["items"])
+        results = services.check_items(request_user(request), serializer.validated_data["items"])
         return Response({"results": results})
 
 
@@ -84,7 +77,7 @@ class UploadCreateView(APIView):
         serializer = UploadCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         result = services.create_session(
-            _user(request), _device(request), serializer.validated_data
+            request_user(request), _device(request), serializer.validated_data
         )
         return Response(
             session_payload(result.session),
@@ -118,5 +111,5 @@ class UploadChunkView(SessionMixin, APIView):
 class UploadCompleteView(APIView):
     @extend_schema(request=None, responses=UploadCompleteSerializer)
     def post(self, request: Request, pk: UUID) -> Response:
-        asset = services.complete_session(pk, _user(request))
+        asset = services.complete_session(pk, request_user(request))
         return Response({"asset_id": asset.id})

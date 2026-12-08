@@ -3,7 +3,15 @@
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
-from .base import REST_FRAMEWORK, SECRET_KEY, SIMPLE_JWT, SPECTACULAR_SETTINGS, env
+from .base import (
+    DERIVED_KEY,
+    REST_FRAMEWORK,
+    SECRET_KEY,
+    SIGNED_URL_SECRET,
+    SIMPLE_JWT,
+    SPECTACULAR_SETTINGS,
+    env,
+)
 
 DEBUG = False
 
@@ -11,6 +19,10 @@ if not SECRET_KEY:
     raise ImproperlyConfigured("生产环境必须设置 DJANGO_SECRET_KEY")
 if not SIMPLE_JWT["SIGNING_KEY"]:
     raise ImproperlyConfigured("JWT 签名密钥为空")
+if not SIGNED_URL_SECRET:
+    raise ImproperlyConfigured("生产环境必须设置 SIGNED_URL_SECRET")
+if not DERIVED_KEY:
+    raise ImproperlyConfigured("生产环境必须设置 PHOTONEST_DERIVED_KEY")
 
 # Nginx 终结 HTTPS 后转发给 Django
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

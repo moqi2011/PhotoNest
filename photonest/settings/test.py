@@ -12,6 +12,8 @@ from .base import SIMPLE_JWT, env
 
 SECRET_KEY = "test-secret-key-not-for-production"  # noqa: S105
 SIMPLE_JWT["SIGNING_KEY"] = SECRET_KEY
+SIGNED_URL_SECRET = "test-signed-url-secret"  # noqa: S105
+DERIVED_KEY = "test-derived-key"
 
 ALLOWED_HOSTS = ["testserver", "localhost"]
 

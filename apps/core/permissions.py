@@ -5,9 +5,26 @@
 不暴露资源是否存在。
 """
 
-from typing import Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
 
 from django.db.models import QuerySet
+
+if TYPE_CHECKING:
+    from rest_framework.request import Request
+
+    from apps.accounts.models import User
+
+
+def request_user(request: Request) -> User:
+    """已登录的当前用户。IsAuthenticated 已保证登录，这里只做类型收窄。"""
+    from apps.accounts.models import User
+
+    user = request.user
+    if not isinstance(user, User):
+        raise TypeError("需要已登录用户")
+    return user
 
 
 class OwnedQuerySetMixin:

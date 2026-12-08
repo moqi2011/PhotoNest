@@ -9,6 +9,7 @@ originals 通过 NFS 挂载。若挂载失败，容器里的 /data/originals 会
 """
 
 import hashlib
+import hmac
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 
 from .exceptions import ServiceUnavailable
 
@@ -90,11 +92,24 @@ def blob_path(sha256: str, ext: str) -> Path:
     return settings.ORIGINALS_ROOT / blob_relpath(sha256, ext)
 
 
-def derived_relpath(sha256: str) -> str:
-    """派生文件目录：3f/a9/3fa9c1...e2/，其下为 thumb.webp、preview.webp、live.mp4 等。"""
+def derived_name(sha256: str) -> str:
+    """派生文件目录名：HMAC-SHA256(DERIVED_KEY, 原文件哈希)。
+
+    派生文件通过签名 URL 对外提供，目录名会出现在 URL 中。用密钥哈希代替原文件哈希，
+    拿到 URL 的人（包括分享链接的访客）无法得知原文件的 SHA-256。
+    """
     if not is_sha256(sha256):
         raise ValueError(f"无效的 SHA-256：{sha256!r}")
-    return f"{sha256[:2]}/{sha256[2:4]}/{sha256}"
+    key = settings.DERIVED_KEY
+    if not key:
+        raise ImproperlyConfigured("未设置 PHOTONEST_DERIVED_KEY")
+    return hmac.new(key.encode(), sha256.encode(), hashlib.sha256).hexdigest()
+
+
+def derived_relpath(sha256: str) -> str:
+    """派生文件目录：7c/1e/7c1e...（derived_name），其下为 thumb.webp、preview.webp 等。"""
+    name = derived_name(sha256)
+    return f"{name[:2]}/{name[2:4]}/{name}"
 
 
 def derived_dir(sha256: str) -> Path:

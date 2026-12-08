@@ -179,10 +179,19 @@ SIMPLE_JWT: dict[str, Any] = {
 
 SPECTACULAR_SETTINGS: dict[str, Any] = {
     "TITLE": "PhotoNest API",
-    "VERSION": "1.0.0",
+    # 接口版本。v0.1 冻结后，修改接口要同时更新 docs/api/openapi.yaml（tests/test_openapi.py）
+    "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
+    # 客户端代码生成器按枚举名生成类型，默认名（TypeEnum 等）太笼统
+    "ENUM_NAME_OVERRIDES": {
+        "AssetTypeEnum": "apps.library.models.AssetType",
+        "SubtypeEnum": "apps.library.models.Subtype",
+        "FileRoleEnum": "apps.library.models.FileRole",
+        "AlbumSortOrderEnum": "apps.albums.models.AlbumSortOrder",
+        "BatchActionEnum": "apps.library.serializers.BATCH_ACTIONS",
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -215,6 +224,28 @@ DERIVED_ROOT = DATA_ROOT / "derived"  # N100 本地 SSD
 UPLOADS_ROOT = DATA_ROOT / "uploads"  # N100 本地 SSD
 # originals/.photonest-volume 中应写有的卷 ID；为空时只检查标记文件是否存在
 ORIGINALS_VOLUME_ID = env("PHOTONEST_ORIGINALS_VOLUME_ID", default="")
+# 派生文件目录名 = HMAC-SHA256(此密钥, 原文件 SHA-256)，URL 中不出现原文件的哈希。
+# 更换后全部派生文件需要重建，因此与可随时轮换的 SIGNED_URL_SECRET 分开
+DERIVED_KEY = env("PHOTONEST_DERIVED_KEY", default="")
+
+# ---------------------------------------------------------------------------
+# 文件访问（文档 03 第 5.3 节）
+# ---------------------------------------------------------------------------
+
+# 派生文件签名 URL，由 Nginx secure_link 校验（deploy/nginx/templates）
+SIGNED_URL_SECRET = env("SIGNED_URL_SECRET", default="")
+SIGNED_URL_TTL = timedelta(hours=6)
+SIGNED_URL_PREFIX = "/m/d/"
+# 原文件经 X-Accel-Redirect 由 Nginx 发送，这个位置只接受内部跳转
+ORIGINALS_ACCEL_PREFIX = "/_protected/originals/"
+
+# ---------------------------------------------------------------------------
+# 浏览（文档 04 第 3 节）
+# ---------------------------------------------------------------------------
+
+ASSET_PAGE_SIZE = 100
+ASSET_MAX_PAGE_SIZE = 500
+BATCH_MAX_ITEMS = 1000
 
 # ---------------------------------------------------------------------------
 # 上传（文档 03 第 2.5 节）

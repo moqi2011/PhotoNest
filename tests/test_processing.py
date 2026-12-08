@@ -1,6 +1,7 @@
 """媒体处理（文档 03 第 4 节）。使用 tests/media_samples.py 生成的真实文件。"""
 
 import hashlib
+import hmac
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -95,7 +96,9 @@ class TestPhoto:
     def test_derived_path_layout(self, asset):
         thumb = Derivative.objects.get(blob_id=asset.primary_sha256, kind="thumb")
         sha = asset.primary_sha256
-        assert thumb.path == f"{sha[:2]}/{sha[2:4]}/{sha}/thumb.webp"
+        name = hmac.new(b"test-derived-key", sha.encode(), hashlib.sha256).hexdigest()
+        assert thumb.path == f"{name[:2]}/{name[2:4]}/{name}/thumb.webp"
+        assert sha not in thumb.path  # URL 中不出现原文件哈希
 
 
 def test_heic(user, tmp_path):
@@ -399,6 +402,26 @@ def test_rerun_single_step_keeps_other_status(user, tmp_path):
     asset.refresh_from_db()
     assert asset.processing["metadata"] == "done"
     assert "errors" not in asset.processing
+
+
+def test_rerun_metadata_keeps_manual_corrections(user, tmp_path):
+    """用户手动修正过的拍摄时间、位置，重跑元数据时不被 EXIF 覆盖。"""
+    from apps.library.services import update_asset
+
+    jpeg = make_jpeg(tmp_path / "IMG_0009.JPG", 400, 300, tags=IPHONE_TAGS)
+    asset = make_asset(user, "photo", {"original": jpeg})
+    process_asset(str(asset.id))
+    asset.refresh_from_db()
+    corrected = datetime(2020, 5, 1, 12, 0, tzinfo=timezone(timedelta(hours=-4)))
+    update_asset(asset, {"taken_at": corrected, "location": None})
+
+    process_asset(str(asset.id), [pipeline.STEP_METADATA])
+    asset.refresh_from_db()
+    assert asset.taken_at == corrected
+    assert asset.taken_tz_offset == -240
+    assert str(asset.local_date) == "2020-05-01"
+    assert (asset.latitude, asset.longitude) == (None, None)
+    assert asset.camera_model == "iPhone 17 Pro"  # 其他字段照常更新
 
 
 def test_upload_complete_triggers_processing(user, tmp_path, django_capture_on_commit_callbacks):

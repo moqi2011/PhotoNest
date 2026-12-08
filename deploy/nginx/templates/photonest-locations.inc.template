@@ -58,8 +58,8 @@ location /static/ {
 # ---- 媒体文件 ---------------------------------------------------------------
 
 # 派生文件：签名 URL，由 Nginx 直接校验，不经过 Django（文档 03 第 5.3 节）。
-# 签名 = base64url(md5("<过期时间><URI> <密钥>"))，Django 端在 M1a 按同一格式生成。
-# URL 形式依文档 04 第 3.3 节；如采纳文档 06 第 10 节第 1 条的修改，这里需相应调整。
+# 签名 = base64url(md5("<过期时间><URI> <密钥>"))，与 apps/core/files.py 一致（文档 03 第 5.3 节）。
+# 目录名是密钥哈希而不是原文件哈希，URL 中不出现原文件的 SHA-256。
 location /m/d/ {
     secure_link $arg_s,$arg_e;
     secure_link_md5 "$secure_link_expires$uri ${SIGNED_URL_SECRET}";

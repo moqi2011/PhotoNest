@@ -7,6 +7,8 @@ api_v1: list[URLPattern | URLResolver] = [
     path("", include("apps.core.urls")),
     path("", include("apps.accounts.urls")),
     path("", include("apps.uploads.urls")),
+    path("", include("apps.library.urls")),
+    path("", include("apps.albums.urls")),
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
 ]
 
