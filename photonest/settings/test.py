@@ -1,8 +1,7 @@
-"""pytest 使用的配置。默认使用 SQLite 内存数据库，不需要启动 PostgreSQL 和 Redis。
+"""pytest 使用的配置。数据库与生产一致使用 PostgreSQL，不依赖 Redis。
 
-需要在 PostgreSQL 上跑时设置 TEST_DATABASE_URL，例如：
-
-    TEST_DATABASE_URL=postgres://photonest:photonest@localhost:5432/photonest uv run pytest
+通常用 scripts/remote-test.sh 在测试主机上运行。在有 PostgreSQL 的机器上直接运行时，
+用 TEST_DATABASE_URL 指定数据库（默认与开发环境相同）。
 """
 
 import tempfile
@@ -16,7 +15,8 @@ SIMPLE_JWT["SIGNING_KEY"] = SECRET_KEY
 
 ALLOWED_HOSTS = ["testserver", "localhost"]
 
-DATABASES = {"default": env.db("TEST_DATABASE_URL", default="sqlite://:memory:")}
+if env("TEST_DATABASE_URL", default=""):
+    DATABASES = {"default": env.db("TEST_DATABASE_URL")}
 
 # 测试中不依赖 Redis
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}

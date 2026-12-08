@@ -286,7 +286,9 @@ def _store_file(file: UploadFile) -> Blob:
 @transaction.atomic
 def complete_session(session_id: UUID, user: User) -> Asset:
     session = (
-        UploadSession.objects.select_for_update()
+        # 只锁会话这一行。device 可为空，select_related 会生成外连接，
+        # PostgreSQL 不允许对外连接中可为空的一侧加 FOR UPDATE
+        UploadSession.objects.select_for_update(of=("self",))
         .select_related("owner", "device")
         .filter(id=session_id, owner=user)
         .first()

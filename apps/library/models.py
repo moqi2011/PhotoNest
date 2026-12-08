@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
 
@@ -84,8 +85,7 @@ class Asset(models.Model):
     width = models.IntegerField(null=True, blank=True)
     height = models.IntegerField(null=True, blank=True)
     duration_ms = models.IntegerField(null=True, blank=True)
-    # 文档 04 设计为 varchar[]；为兼容 SQLite 测试库改为 JSON 数组
-    subtypes = models.JSONField(default=list, blank=True)
+    subtypes = ArrayField(models.CharField(max_length=30), default=list, blank=True)
     burst_id = models.CharField(max_length=255, blank=True)
     camera_make = models.CharField(max_length=100, blank=True)
     camera_model = models.CharField(max_length=100, blank=True)

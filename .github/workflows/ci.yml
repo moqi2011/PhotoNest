@@ -8,6 +8,21 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: photonest
+          POSTGRES_USER: photonest
+          POSTGRES_PASSWORD: photonest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U photonest"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://photonest:photonest@localhost:5432/photonest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

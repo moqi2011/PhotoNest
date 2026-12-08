@@ -32,10 +32,20 @@ uv run python manage.py runserver
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run mypy .
-uv run pytest        # 默认使用 SQLite 内存数据库，不需要启动 PostgreSQL/Redis
 ```
 
-测试库默认是 SQLite，因此模型和查询要同时兼容 SQLite 与 PostgreSQL。需要在 PostgreSQL 上验证时设置 `TEST_DATABASE_URL`。
+测试使用 PostgreSQL（与生产一致），本机没有数据库时用下面的远程测试。
+
+### 远程测试
+
+在测试主机上跑完整测试：PostgreSQL 数据库，系统依赖（ExifTool、libvips、FFmpeg）与生产镜像相同。
+
+```bash
+scripts/remote-test.sh                   # ruff + mypy + 全部测试
+scripts/remote-test.sh pytest -k upload  # 只跑指定命令
+```
+
+脚本会把工作区（含未提交的修改）同步到测试主机，在 `deploy/docker-compose.test.yml` 中运行。测试主机需要能 SSH 登录、装有 Docker；默认主机别名为 `photonest-test`（在 `~/.ssh/config` 中配置），可用 `PHOTONEST_TEST_HOST` 覆盖。
 
 ## 约定
 
