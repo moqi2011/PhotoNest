@@ -7,17 +7,21 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { NButton, NEmpty, NResult, NSpin } from 'naive-ui'
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { NButton, NEmpty, NResult, NSpin, useMessage } from 'naive-ui'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
-import type { AssetDetail, AssetListItem } from '@/api/types'
+import { ApiError } from '@/api/client'
+import type { Album, AssetDetail, AssetListItem } from '@/api/types'
+import AddToAlbumDialog from '@/components/timeline/AddToAlbumDialog.vue'
 import AssetTile from '@/components/timeline/AssetTile.vue'
+import SelectionBar from '@/components/timeline/SelectionBar.vue'
 import TimeScrubber from '@/components/timeline/TimeScrubber.vue'
 import PhotoViewer from '@/components/viewer/PhotoViewer.vue'
 import { useElementSize } from '@/composables/useElementSize'
 import { fetchMonth, fetchMonths, timelineKeys } from '@/timeline/api'
+import { albumKeys, batch, createAlbum, requestDownload, startDownload } from '@/timeline/batch'
 import { formatDay, formatMonth } from '@/timeline/format'
 import { targetRowHeight } from '@/timeline/layout'
 import {
@@ -28,6 +32,7 @@ import {
   type Month,
   type TimelineItem,
 } from '@/timeline/model'
+import { allSelected, BATCH_LIMIT, rangeIds, toggled, withAll } from '@/timeline/selection'
 
 const { t } = useI18n()
 const queryClient = useQueryClient()
@@ -262,6 +267,182 @@ watch(viewerId, (id, previous) => {
   if (last) void nextTick(() => reveal(last))
 })
 
+// ---- 多选与批量操作 ------------------------------------------------------------
+
+const message = useMessage()
+const selected = shallowRef(new Set<string>())
+const selecting = computed(() => selected.value.size > 0)
+/** 上次点选的照片，Shift 点选时从它选到当前这张 */
+let anchorId: string | null = null
+
+/** 已加载的照片，按时间线顺序 */
+function loadedOrder(): AssetListItem[] {
+  const result: AssetListItem[] = []
+  for (const month of months.value) result.push(...(loadedAssets.value.get(month.key) ?? []))
+  return result
+}
+
+const assetById = computed(() => {
+  const map = new Map<string, AssetListItem>()
+  for (const assets of loadedAssets.value.values()) for (const a of assets) map.set(a.id, a)
+  return map
+})
+
+/** 选中的照片按时间线顺序（下载的 zip 里也是这个顺序） */
+function selectedIds(): string[] {
+  const ids = loadedOrder()
+    .map((a) => a.id)
+    .filter((id) => selected.value.has(id))
+  const listed = new Set(ids)
+  return [...ids, ...[...selected.value].filter((id) => !listed.has(id))]
+}
+
+const allFavorite = computed(() =>
+  [...selected.value].every((id) => assetById.value.get(id)?.is_favorite ?? false),
+)
+
+function clearSelection(): void {
+  selected.value = new Set()
+  anchorId = null
+}
+
+async function onSelect(asset: AssetListItem, range: boolean): Promise<void> {
+  const anchor = anchorId ? assetById.value.get(anchorId) : undefined
+  anchorId = asset.id
+  if (!range || !anchor || anchor.id === asset.id) {
+    selected.value = toggled(selected.value, asset.id)
+    return
+  }
+  // 中间还没加载的月份先加载，范围才完整
+  const [lo, hi] = [anchor.local_date, asset.local_date].sort().map((d) => d.slice(0, 7))
+  await Promise.all(
+    months.value.filter((m) => m.key >= lo! && m.key <= hi!).map((m) => loadMonth(m)),
+  )
+  const order = loadedOrder().map((a) => a.id)
+  selected.value = withAll(selected.value, rangeIds(order, anchor.id, asset.id), true)
+}
+
+function dayIds(month: string, date: string): string[] {
+  return (loadedAssets.value.get(month) ?? []).filter((a) => a.local_date === date).map((a) => a.id)
+}
+
+function toggleDay(month: string, date: string): void {
+  const ids = dayIds(month, date)
+  selected.value = withAll(selected.value, ids, !allSelected(selected.value, ids))
+}
+
+/** 修改已加载的照片：返回 null 表示移除 */
+function patchLoaded(ids: ReadonlySet<string>, change: (a: AssetListItem) => AssetListItem | null) {
+  const next = new Map(loadedAssets.value)
+  for (const [key, assets] of loadedAssets.value) {
+    if (!assets.some((a) => ids.has(a.id))) continue
+    const updated = assets.flatMap((a) => {
+      if (!ids.has(a.id)) return [a]
+      const changed = change(a)
+      return changed ? [changed] : []
+    })
+    next.set(key, updated)
+    queryClient.setQueryData(timelineKeys.month(key), updated)
+  }
+  loadedAssets.value = next
+}
+
+const busy = ref(false)
+
+async function run(task: () => Promise<void>): Promise<void> {
+  busy.value = true
+  try {
+    await task()
+  } catch (error) {
+    message.error(error instanceof ApiError ? error.message : t('errors.network'))
+  } finally {
+    busy.value = false
+  }
+}
+
+function setFavorite(favorite: boolean): Promise<void> {
+  const ids = selectedIds()
+  return run(async () => {
+    await batch(favorite ? 'favorite' : 'unfavorite', ids)
+    patchLoaded(new Set(ids), (a) => ({ ...a, is_favorite: favorite }))
+    void queryClient.invalidateQueries({ queryKey: ['asset'] })
+    message.success(
+      t(favorite ? 'selection.favorited' : 'selection.unfavorited', { count: ids.length }),
+    )
+    clearSelection()
+  })
+}
+
+/** 删除后可以撤销（从回收站恢复） */
+const undo = shallowRef<{ ids: string[] } | null>(null)
+const UNDO_MS = 8000
+let undoTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(undoTimer))
+
+function remove(): Promise<void> {
+  const ids = selectedIds()
+  return run(async () => {
+    await batch('delete', ids)
+    patchLoaded(new Set(ids), () => null)
+    clearSelection()
+    void queryClient.invalidateQueries({ queryKey: timelineKeys.months() })
+    void queryClient.invalidateQueries({ queryKey: ['asset'] })
+    void queryClient.invalidateQueries({ queryKey: albumKeys.all })
+    clearTimeout(undoTimer)
+    undo.value = { ids }
+    undoTimer = setTimeout(() => (undo.value = null), UNDO_MS)
+  })
+}
+
+function undoDelete(): Promise<void> {
+  const ids = undo.value?.ids ?? []
+  undo.value = null
+  clearTimeout(undoTimer)
+  return run(async () => {
+    await batch('restore', ids)
+    // 按月统计变化后，数量不对的月份会重新加载（见上面的 watch(months)）
+    await queryClient.invalidateQueries({ queryKey: timelineKeys.months() })
+    void queryClient.invalidateQueries({ queryKey: albumKeys.all })
+    message.success(t('selection.restored', { count: ids.length }))
+  })
+}
+
+function download(): Promise<void> {
+  const ids = selectedIds()
+  if (ids.length > BATCH_LIMIT) {
+    message.warning(t('selection.downloadLimit', { limit: BATCH_LIMIT }))
+    return Promise.resolve()
+  }
+  return run(async () => {
+    startDownload(await requestDownload(ids))
+    message.info(t('selection.downloadStarted', { count: ids.length }))
+    clearSelection()
+  })
+}
+
+const albumDialog = ref(false)
+
+function addToAlbum(target: Album | { title: string }): Promise<void> {
+  const ids = selectedIds()
+  return run(async () => {
+    const album = 'id' in target ? target : await createAlbum(target.title)
+    await batch('add_to_album', ids, album.id)
+    void queryClient.invalidateQueries({ queryKey: albumKeys.all })
+    void queryClient.invalidateQueries({ queryKey: ['asset'] })
+    message.success(t('selection.added', { title: album.title }))
+    albumDialog.value = false
+    clearSelection()
+  })
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !selecting.value || viewerId.value || albumDialog.value) return
+  clearSelection()
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
 /** 未加载月份的灰色背景：与照片行等高的横条 */
 const placeholderPattern = computed(() => {
   const { rowHeight, gap } = geometry.value
@@ -304,7 +485,26 @@ const placeholderPattern = computed(() => {
           <h2 v-else-if="item.kind === 'month'" class="month-title">
             {{ formatMonth(item.month) }}
           </h2>
-          <h3 v-else-if="item.kind === 'day'" class="day-title">{{ formatDay(item.date) }}</h3>
+          <h3 v-else-if="item.kind === 'day'" class="day-title" :class="{ selecting }">
+            <button
+              type="button"
+              class="day-check"
+              :class="{ on: allSelected(selected, dayIds(item.month, item.date)) }"
+              :aria-label="t('selection.selectDay')"
+              data-test="day-check"
+              @click="toggleDay(item.month, item.date)"
+            >
+              <svg viewBox="0 0 24 24" width="12" height="12">
+                <path
+                  d="M5 12.5l4.5 4.5L19 7.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="3"
+                />
+              </svg>
+            </button>
+            {{ formatDay(item.date) }}
+          </h3>
           <div v-else class="relative">
             <AssetTile
               v-for="tile in item.tiles"
@@ -313,7 +513,10 @@ const placeholderPattern = computed(() => {
               :width="tile.width"
               :height="item.height - GAP"
               :style="{ left: `${tile.x}px` }"
+              :selected="selected.has(tile.item.id)"
+              :selecting="selecting"
               @open="openAsset(tile.item.id)"
+              @select="onSelect(tile.item, $event)"
             />
           </div>
         </div>
@@ -329,6 +532,33 @@ const placeholderPattern = computed(() => {
       @close="onViewerClose"
       @updated="onViewerUpdated"
     />
+
+    <SelectionBar
+      v-if="selecting"
+      :count="selected.size"
+      :all-favorite="allFavorite"
+      :busy="busy"
+      @clear="clearSelection"
+      @favorite="setFavorite"
+      @add-to-album="albumDialog = true"
+      @download="download"
+      @delete="remove"
+    />
+
+    <AddToAlbumDialog
+      v-model:show="albumDialog"
+      :count="selected.size"
+      :busy="busy"
+      @choose="addToAlbum"
+      @create="addToAlbum({ title: $event })"
+    />
+
+    <div v-if="undo" class="undo" role="status" data-test="undo-bar">
+      <span>{{ t('selection.deleted', { count: undo.ids.length }) }}</span>
+      <NButton text type="primary" data-test="undo" @click="undoDelete">
+        {{ t('selection.undo') }}
+      </NButton>
+    </div>
 
     <TimeScrubber
       v-if="months.length > 0"
@@ -380,9 +610,61 @@ const placeholderPattern = computed(() => {
   margin: 0;
   padding-top: 10px;
   box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   font-size: 0.875rem;
   font-weight: 500;
-  opacity: 0.8;
+}
+
+/* 选择整天：悬停在日标题上或正在多选时显示 */
+.day-check {
+  width: 18px;
+  height: 18px;
+  margin-left: -24px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgb(128 128 128 / 70%);
+  border-radius: 50%;
+  color: transparent;
+  background: none;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    margin-left 0.15s;
+}
+
+.day-title:hover .day-check,
+.day-title.selecting .day-check,
+.day-check:focus-visible {
+  margin-left: 0;
+  opacity: 1;
+}
+
+.day-check.on {
+  color: #fff;
+  border-color: #3b82f6;
+  background: #3b82f6;
+}
+
+.undo {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 20;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-radius: 6px;
+  color: #fff;
+  background: #333;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+  white-space: nowrap;
 }
 
 .placeholder {
