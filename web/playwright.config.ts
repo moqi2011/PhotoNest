@@ -47,7 +47,7 @@ export default defineConfig({
         storageState: './e2e-results/.auth/user.json',
       },
       dependencies: ['setup'],
-      testMatch: /(timeline|viewer|info|selection)\.e2e\.ts/,
+      testMatch: /(timeline|viewer|info|selection|albums)\.e2e\.ts/,
     },
   ],
 })

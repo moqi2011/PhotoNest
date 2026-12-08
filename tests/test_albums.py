@@ -125,12 +125,14 @@ class TestAssets:
         assert add(auth_client, album["id"], a, b).json() == {"added": 1}
         assert listed(auth_client, album["id"]) == [str(a.id), str(b.id)]
 
-        response = auth_client.delete(
-            f"/api/v1/albums/{album['id']}/assets",
+        response = auth_client.post(
+            f"/api/v1/albums/{album['id']}/assets/remove",
             {"asset_ids": [str(a.id), str(library_asset(user, T0).id)]},
             format="json",
         )
         assert response.json() == {"removed": 1}
+        # 旧的 DELETE 写法不再支持
+        assert auth_client.delete(f"/api/v1/albums/{album['id']}/assets").status_code == 405
         assert listed(auth_client, album["id"]) == [str(b.id)]
         assert Asset.objects.filter(id=a.id).exists()  # 照片本身不删除
 
@@ -222,7 +224,7 @@ class TestCover:
         ("delete", "/api/v1/albums/{id}", None),
         ("get", "/api/v1/albums/{id}/assets", None),
         ("post", "/api/v1/albums/{id}/assets", "mine"),
-        ("delete", "/api/v1/albums/{id}/assets", "theirs"),
+        ("post", "/api/v1/albums/{id}/assets/remove", "theirs"),
         ("post", "/api/v1/assets/batch", "batch"),
     ],
 )

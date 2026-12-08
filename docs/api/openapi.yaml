@@ -193,8 +193,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/AlbumAddResult'
           description: ''
-    delete:
-      operationId: albums_assets_destroy
+  /api/v1/albums/{id}/assets/remove:
+    post:
+      operationId: albums_assets_remove_create
       description: 移除照片（不删除照片本身）。不在相册中的 ID 忽略。
       parameters:
       - in: path
@@ -205,12 +206,22 @@ paths:
         required: true
       tags:
       - albums
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlbumAssetIdsRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
-        '204':
-          description: No response body
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlbumRemoveResult'
+          description: ''
   /api/v1/assets:
     get:
       operationId: assets_list
@@ -1058,6 +1069,13 @@ components:
       required:
       - id
       - title
+    AlbumRemoveResult:
+      type: object
+      properties:
+        removed:
+          type: integer
+      required:
+      - removed
     AlbumSortOrderEnum:
       enum:
       - taken_desc

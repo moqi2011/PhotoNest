@@ -6,7 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { Album } from '@/api/types'
-import { albumKeys, fetchAlbums } from '@/timeline/batch'
+import { albumKeys, fetchAlbums } from '@/albums/api'
 import { thumbhashDataUrl } from '@/timeline/thumbhash'
 
 const props = defineProps<{ show: boolean; count: number; busy: boolean }>()

@@ -24,6 +24,12 @@ export const routes = [
     children: [
       { path: '', name: 'timeline', component: () => import('@/views/TimelineView.vue') },
       { path: 'albums', name: 'albums', component: () => import('@/views/AlbumsView.vue') },
+      {
+        path: 'albums/:id',
+        name: 'album',
+        component: () => import('@/views/AlbumView.vue'),
+        props: true,
+      },
     ],
   },
   {

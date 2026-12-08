@@ -1,15 +1,9 @@
 /** 批量操作与相册的接口调用。 */
 import { api, unwrap } from '@/api/client'
-import type { Album } from '@/api/types'
 
 import { chunks } from './selection'
 
 export type BatchAction = 'favorite' | 'unfavorite' | 'delete' | 'restore' | 'add_to_album'
-
-export const albumKeys = {
-  all: ['albums'] as const,
-  list: () => [...albumKeys.all, 'list'] as const,
-}
 
 /** 超过后端上限时分批提交，返回处理的总数 */
 export async function batch(
@@ -45,14 +39,4 @@ export function startDownload(url: string): void {
   document.body.append(link)
   link.click()
   link.remove()
-}
-
-/** 我的相册，最近更新的在前。先取 200 个（接口上限），相册页面再做完整分页 */
-export async function fetchAlbums(): Promise<Album[]> {
-  const page = await unwrap(api.GET('/api/v1/albums', { params: { query: { page_size: 200 } } }))
-  return page.results
-}
-
-export async function createAlbum(title: string): Promise<Album> {
-  return unwrap(api.POST('/api/v1/albums', { body: { title } }))
 }

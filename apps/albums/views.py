@@ -144,11 +144,15 @@ class AlbumAssetsView(AlbumMixin, APIView):
         added = services.add_assets(album, user, data.validated_data["asset_ids"])
         return Response({"added": added})
 
+
+class AlbumAssetsRemoveView(APIView):
+    # 用 POST 而不是带 body 的 DELETE：OpenAPI 3.0 不定义 DELETE 的 body，
+    # 生成的客户端（Web、iOS）无法传 asset_ids，有的代理也会丢掉它
     @extend_schema(
         request=serializers.AlbumAssetIdsSerializer,
         responses=serializers.AlbumRemoveResultSerializer,
     )
-    def delete(self, request: Request, pk: UUID) -> Response:
+    def post(self, request: Request, pk: UUID) -> Response:
         """移除照片（不删除照片本身）。不在相册中的 ID 忽略。"""
         album = services.get_editable_album(request_user(request), pk)
         data = serializers.AlbumAssetIdsSerializer(data=request.data)

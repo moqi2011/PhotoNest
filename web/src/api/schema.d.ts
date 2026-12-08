@@ -50,8 +50,24 @@ export interface paths {
         put?: never;
         /** @description 添加照片。只能加自己的照片；有任何一个不存在或不是自己的，整批不执行并返回 404。 */
         post: operations["albums_assets_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/albums/{id}/assets/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         /** @description 移除照片（不删除照片本身）。不在相册中的 ID 忽略。 */
-        delete: operations["albums_assets_destroy"];
+        post: operations["albums_assets_remove_create"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -518,6 +534,9 @@ export interface components {
             /** Format: uuid */
             id: string;
             title: string;
+        };
+        AlbumRemoveResult: {
+            removed: number;
         };
         /**
          * @description * `taken_desc` - 拍摄时间从新到旧
@@ -1062,7 +1081,7 @@ export interface operations {
             };
         };
     };
-    albums_assets_destroy: {
+    albums_assets_remove_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -1071,14 +1090,19 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumAssetIdsRequest"];
+            };
+        };
         responses: {
-            /** @description No response body */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlbumRemoveResult"];
+                };
             };
         };
     };

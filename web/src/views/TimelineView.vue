@@ -8,20 +8,22 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { NButton, NEmpty, NResult, NSpin, useMessage } from 'naive-ui'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
-import { ApiError } from '@/api/client'
 import type { Album, AssetDetail, AssetListItem } from '@/api/types'
 import AddToAlbumDialog from '@/components/timeline/AddToAlbumDialog.vue'
 import AssetTile from '@/components/timeline/AssetTile.vue'
-import SelectionBar from '@/components/timeline/SelectionBar.vue'
+import SelectionBar, { type SelectionAction } from '@/components/timeline/SelectionBar.vue'
 import TimeScrubber from '@/components/timeline/TimeScrubber.vue'
 import PhotoViewer from '@/components/viewer/PhotoViewer.vue'
 import { useElementSize } from '@/composables/useElementSize'
+import { useSelection } from '@/composables/useSelection'
+import { useTask } from '@/composables/useTask'
 import { fetchMonth, fetchMonths, timelineKeys } from '@/timeline/api'
-import { albumKeys, batch, createAlbum, requestDownload, startDownload } from '@/timeline/batch'
+import { albumKeys, createAlbum } from '@/albums/api'
+import { batch, requestDownload, startDownload } from '@/timeline/batch'
 import { formatDay, formatMonth } from '@/timeline/format'
 import { targetRowHeight } from '@/timeline/layout'
 import {
@@ -32,7 +34,7 @@ import {
   type Month,
   type TimelineItem,
 } from '@/timeline/model'
-import { allSelected, BATCH_LIMIT, rangeIds, toggled, withAll } from '@/timeline/selection'
+import { allSelected, BATCH_LIMIT } from '@/timeline/selection'
 
 const { t } = useI18n()
 const queryClient = useQueryClient()
@@ -270,10 +272,7 @@ watch(viewerId, (id, previous) => {
 // ---- 多选与批量操作 ------------------------------------------------------------
 
 const message = useMessage()
-const selected = shallowRef(new Set<string>())
-const selecting = computed(() => selected.value.size > 0)
-/** 上次点选的照片，Shift 点选时从它选到当前这张 */
-let anchorId: string | null = null
+const { busy, run } = useTask()
 
 /** 已加载的照片，按时间线顺序 */
 function loadedOrder(): AssetListItem[] {
@@ -288,38 +287,44 @@ const assetById = computed(() => {
   return map
 })
 
-/** 选中的照片按时间线顺序（下载的 zip 里也是这个顺序） */
-function selectedIds(): string[] {
-  const ids = loadedOrder()
-    .map((a) => a.id)
-    .filter((id) => selected.value.has(id))
-  const listed = new Set(ids)
-  return [...ids, ...[...selected.value].filter((id) => !listed.has(id))]
-}
+const selection = useSelection({
+  order: () => loadedOrder().map((a) => a.id),
+  // 中间还没加载的月份先加载，范围才完整
+  beforeRange: async (fromId, toId) => {
+    const dates = [fromId, toId].map((id) => assetById.value.get(id)?.local_date)
+    if (dates.some((d) => !d)) return
+    const [lo, hi] = (dates as string[]).sort().map((d) => d.slice(0, 7)) as [string, string]
+    await Promise.all(
+      months.value.filter((m) => m.key >= lo && m.key <= hi).map((m) => loadMonth(m)),
+    )
+  },
+  escapeBlocked: () => Boolean(viewerId.value) || albumDialog.value,
+})
+const { selected, selecting } = selection
+const clearSelection = selection.clear
+const selectedIds = selection.ids
 
 const allFavorite = computed(() =>
   [...selected.value].every((id) => assetById.value.get(id)?.is_favorite ?? false),
 )
 
-function clearSelection(): void {
-  selected.value = new Set()
-  anchorId = null
-}
+const selectionActions = computed<SelectionAction[]>(() => [
+  {
+    key: 'favorite',
+    icon: 'heart',
+    filled: allFavorite.value,
+    label: t(allFavorite.value ? 'selection.unfavorite' : 'selection.favorite'),
+  },
+  { key: 'album', icon: 'album', label: t('selection.addToAlbum') },
+  { key: 'download', icon: 'download', label: t('selection.download') },
+  { key: 'delete', icon: 'delete', label: t('selection.delete') },
+])
 
-async function onSelect(asset: AssetListItem, range: boolean): Promise<void> {
-  const anchor = anchorId ? assetById.value.get(anchorId) : undefined
-  anchorId = asset.id
-  if (!range || !anchor || anchor.id === asset.id) {
-    selected.value = toggled(selected.value, asset.id)
-    return
-  }
-  // 中间还没加载的月份先加载，范围才完整
-  const [lo, hi] = [anchor.local_date, asset.local_date].sort().map((d) => d.slice(0, 7))
-  await Promise.all(
-    months.value.filter((m) => m.key >= lo! && m.key <= hi!).map((m) => loadMonth(m)),
-  )
-  const order = loadedOrder().map((a) => a.id)
-  selected.value = withAll(selected.value, rangeIds(order, anchor.id, asset.id), true)
+function onSelectionAction(key: string): void {
+  if (key === 'favorite') void setFavorite(!allFavorite.value)
+  else if (key === 'album') albumDialog.value = true
+  else if (key === 'download') void download()
+  else if (key === 'delete') void remove()
 }
 
 function dayIds(month: string, date: string): string[] {
@@ -328,7 +333,7 @@ function dayIds(month: string, date: string): string[] {
 
 function toggleDay(month: string, date: string): void {
   const ids = dayIds(month, date)
-  selected.value = withAll(selected.value, ids, !allSelected(selected.value, ids))
+  selection.setAll(ids, !allSelected(selected.value, ids))
 }
 
 /** 修改已加载的照片：返回 null 表示移除 */
@@ -345,19 +350,6 @@ function patchLoaded(ids: ReadonlySet<string>, change: (a: AssetListItem) => Ass
     queryClient.setQueryData(timelineKeys.month(key), updated)
   }
   loadedAssets.value = next
-}
-
-const busy = ref(false)
-
-async function run(task: () => Promise<void>): Promise<void> {
-  busy.value = true
-  try {
-    await task()
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('errors.network'))
-  } finally {
-    busy.value = false
-  }
 }
 
 function setFavorite(favorite: boolean): Promise<void> {
@@ -435,14 +427,6 @@ function addToAlbum(target: Album | { title: string }): Promise<void> {
   })
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape' || !selecting.value || viewerId.value || albumDialog.value) return
-  clearSelection()
-}
-
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
-
 /** 未加载月份的灰色背景：与照片行等高的横条 */
 const placeholderPattern = computed(() => {
   const { rowHeight, gap } = geometry.value
@@ -516,7 +500,7 @@ const placeholderPattern = computed(() => {
               :selected="selected.has(tile.item.id)"
               :selecting="selecting"
               @open="openAsset(tile.item.id)"
-              @select="onSelect(tile.item, $event)"
+              @select="selection.select(tile.item.id, $event)"
             />
           </div>
         </div>
@@ -536,13 +520,10 @@ const placeholderPattern = computed(() => {
     <SelectionBar
       v-if="selecting"
       :count="selected.size"
-      :all-favorite="allFavorite"
       :busy="busy"
+      :actions="selectionActions"
       @clear="clearSelection"
-      @favorite="setFavorite"
-      @add-to-album="albumDialog = true"
-      @download="download"
-      @delete="remove"
+      @action="onSelectionAction"
     />
 
     <AddToAlbumDialog
