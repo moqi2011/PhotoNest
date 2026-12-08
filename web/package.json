@@ -20,9 +20,11 @@
   },
   "dependencies": {
     "@tanstack/vue-query": "^5.108.7",
+    "@tanstack/vue-virtual": "^3.13.58",
     "naive-ui": "^2.45.3",
     "openapi-fetch": "^0.17.0",
     "pinia": "^4.1.0",
+    "thumbhash": "^0.1.1",
     "vue": "^3.5.47",
     "vue-i18n": "^11.4.27",
     "vue-router": "^5.6.1"

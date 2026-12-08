@@ -53,7 +53,7 @@ async function onUserMenu(key: string): Promise<void> {
         <NButton quaternary data-test="user-menu">{{ displayName }}</NButton>
       </NDropdown>
     </NLayoutHeader>
-    <NLayoutContent class="h-[calc(100%-3.5rem)]" content-class="p-4">
+    <NLayoutContent class="h-[calc(100%-3.5rem)]" content-style="height: 100%">
       <RouterView />
     </NLayoutContent>
   </NLayout>

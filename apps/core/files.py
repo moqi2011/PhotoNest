@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import time
 from collections.abc import Iterable
 from urllib.parse import quote
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.http import HttpResponse
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse, HttpResponseBase
 from rest_framework.negotiation import BaseContentNegotiation
 from rest_framework.parsers import BaseParser
 from rest_framework.renderers import BaseRenderer
@@ -92,3 +93,36 @@ class FileContentNegotiation(BaseContentNegotiation):
     ) -> tuple[BaseRenderer, str]:
         renderer = next(iter(renderers))
         return renderer, renderer.media_type
+
+
+class SignatureStatus:
+    VALID = "valid"
+    INVALID = "invalid"  # Nginx 返回 403
+    EXPIRED = "expired"  # Nginx 返回 410
+
+
+def check_signature(uri: str, expires: str, signature: str, now: float | None = None) -> str:
+    """按 Nginx secure_link 的规则校验签名 URL。只用于开发环境的 dev_derived_file。"""
+    if not expires.isdigit():
+        return SignatureStatus.INVALID
+    expected = url_signature(uri, int(expires))
+    if not hmac.compare_digest(expected, signature):
+        return SignatureStatus.INVALID
+    if int(expires) < (time.time() if now is None else now):
+        return SignatureStatus.EXPIRED
+    return SignatureStatus.VALID
+
+
+def dev_derived_file(request: HttpRequest, relpath: str) -> HttpResponseBase:
+    """开发环境代替 Nginx 提供派生文件（photonest/urls.py 只在 DEBUG 时注册）。"""
+    uri = settings.SIGNED_URL_PREFIX + relpath
+    status = check_signature(uri, request.GET.get("e", ""), request.GET.get("s", ""))
+    if status == SignatureStatus.INVALID:
+        return HttpResponse(status=403)
+    if status == SignatureStatus.EXPIRED:
+        return HttpResponse(status=410)
+    root = settings.DERIVED_ROOT.resolve()
+    path = (root / relpath).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise Http404
+    return FileResponse(path.open("rb"))

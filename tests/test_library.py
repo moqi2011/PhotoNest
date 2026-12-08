@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from django.http import Http404
 from django.utils import timezone
 
 from apps.albums.models import Album, AlbumAsset
@@ -61,6 +62,50 @@ class TestSignedUrl:
         before = core_files.signed_derived_url("a/b/c/thumb.webp", now=1_765_000_000)
         settings.SIGNED_URL_SECRET = "rotated"
         assert core_files.signed_derived_url("a/b/c/thumb.webp", now=1_765_000_000) != before
+
+
+class TestDevDerivedFile:
+    """开发环境代替 Nginx 提供派生文件，签名规则与 Nginx 一致。"""
+
+    @pytest.fixture
+    def thumb(self, settings):
+        relpath = "7c/1e/7c1eab/thumb.webp"
+        path = settings.DERIVED_ROOT / relpath
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"RIFF-webp")
+        return relpath
+
+    def get(self, relpath, query):
+        from django.test import RequestFactory
+
+        request = RequestFactory().get(f"/m/d/{relpath}", query)
+        return core_files.dev_derived_file(request, relpath)
+
+    def test_valid_signature(self, thumb):
+        url = urlsplit(core_files.signed_derived_url(thumb))
+        response = self.get(thumb, {k: v[0] for k, v in parse_qs(url.query).items()})
+        assert response.status_code == 200
+        assert b"".join(response.streaming_content) == b"RIFF-webp"
+
+    def test_bad_signature_and_expired(self, thumb):
+        expires = core_files.signed_expiry()
+        signature = core_files.url_signature(f"/m/d/{thumb}", expires)
+        assert self.get(thumb, {"e": expires, "s": "x" + signature[1:]}).status_code == 403
+        assert self.get(thumb, {"e": "abc", "s": signature}).status_code == 403
+        # 签名用于别的文件
+        other = self.get("7c/1e/7c1eab/preview.webp", {"e": expires, "s": signature})
+        assert other.status_code == 403
+        past = 1_000_000_000
+        old = core_files.url_signature(f"/m/d/{thumb}", past)
+        assert self.get(thumb, {"e": past, "s": old}).status_code == 410
+
+    def test_path_traversal(self, thumb, settings):
+        (settings.DATA_ROOT / "secret.txt").write_text("secret")
+        relpath = "../secret.txt"
+        expires = core_files.signed_expiry()
+        signature = core_files.url_signature(f"/m/d/{relpath}", expires)
+        with pytest.raises(Http404):
+            self.get(relpath, {"e": expires, "s": signature})
 
 
 # ---------------------------------------------------------------------------

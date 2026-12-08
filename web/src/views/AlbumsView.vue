@@ -7,5 +7,5 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <NEmpty :description="t('albums.empty')" class="mt-24" />
+  <NEmpty :description="t('albums.empty')" class="pt-24" />
 </template>
