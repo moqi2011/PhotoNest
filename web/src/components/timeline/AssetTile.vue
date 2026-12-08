@@ -18,6 +18,7 @@ const duration = computed(() =>
 <template>
   <div
     class="tile absolute overflow-hidden bg-gray-200 dark:bg-gray-700"
+    :data-asset-id="asset.id"
     :style="{
       width: `${width}px`,
       height: `${height}px`,

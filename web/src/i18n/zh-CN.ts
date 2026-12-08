@@ -19,5 +19,6 @@ export default {
   },
   albums: { empty: '还没有相册' },
   notFound: { title: '页面不存在', back: '返回照片' },
+  unavailable: { title: '暂时无法连接 PhotoNest', description: '请稍后重试' },
   errors: { network: '网络连接失败，请检查网络后重试' },
 }

@@ -17,7 +17,9 @@ proxy_hide_header Strict-Transport-Security;
 
 # ---- API ------------------------------------------------------------------
 
-location /api/v1/auth/ {
+# 只限制提交密码的接口（Django 也按用户名、IP 限流）。csrf、logout、token/refresh
+# 每次打开页面、每次续期都会调用，不能计入，否则多开几个页面就会被限流
+location ~ ^/api/v1/auth/(login|token)$ {
     limit_req zone=login burst=5 nodelay;
     limit_req_status 429;
     proxy_pass http://photonest_api;

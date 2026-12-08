@@ -1,0 +1,145 @@
+# 端到端测试环境：与生产相同的 Nginx 配置、生产配置的 Django、构建好的前端。
+# 通常不直接使用，而是在本机运行 scripts/remote-test.sh e2e。
+#
+#   docker compose -f deploy/docker-compose.e2e.yml run --rm --build e2e
+#   docker compose -f deploy/docker-compose.e2e.yml down -v
+
+name: photonest-e2e
+
+x-app: &app
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+    target: runtime
+  image: photonest-e2e/server
+  environment: &app-env
+    DATABASE_URL: postgres://photonest:photonest@postgres:5432/photonest
+    REDIS_URL: redis://redis:6379/0
+    DJANGO_SECRET_KEY: e2e-secret-key-not-for-production
+    JWT_SIGNING_KEY: e2e-jwt-signing-key
+    SIGNED_URL_SECRET: &signed-url-secret e2e-signed-url-secret
+    PHOTONEST_DERIVED_KEY: e2e-derived-key
+    PHOTONEST_SERVER_ID: e2e
+    PHOTONEST_ORIGINALS_VOLUME_ID: e2e
+    # 与生产一致：127.0.0.1 给容器内的健康检查用
+    DJANGO_ALLOWED_HOSTS: photonest.e2e,127.0.0.1
+    DJANGO_CSRF_TRUSTED_ORIGINS: https://photonest.e2e
+    # 测试主机没有 Intel 核显
+    PHOTONEST_TRANSCODE_ENCODER: software
+    API_WORKERS: "2"
+  volumes:
+    - data:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  # 准备数据目录（代替 NAS 与 SSD）：卷标记、属主
+  data-init:
+    <<: *app
+    user: root
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        mkdir -p /data/originals /data/derived /data/uploads
+        && echo e2e > /data/originals/.photonest-volume
+        && chown -R 1000:1000 /data
+    depends_on: {}
+
+  # 迁移并生成演示照片（走真实的媒体处理流程）
+  seed:
+    <<: *app
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        python manage.py migrate --noinput
+        && python manage.py seed_demo --username e2e --password e2e-password-123
+        --photos 240 --months 30 --videos 2 --live 2
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    command: ["api"]
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/server/ping', timeout=3)"
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  nginx:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    image: photonest-e2e/web
+    environment:
+      SERVER_NAME: photonest.e2e
+      LAN_CIDR: 127.0.0.1/32
+      SIGNED_URL_SECRET: *signed-url-secret
+      NGINX_ENVSUBST_FILTER: "^(SERVER_NAME|LAN_CIDR|SIGNED_URL_SECRET)$"
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./e2e/10-self-signed-cert.sh:/docker-entrypoint.d/10-self-signed-cert.sh:ro
+      - data:/data:ro
+    networks:
+      default:
+        aliases: [photonest.e2e]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  e2e:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: e2e
+    environment:
+      E2E_BASE_URL: https://photonest.e2e
+      E2E_USERNAME: e2e
+      E2E_PASSWORD: e2e-password-123
+    # 测试结果与截图，scripts/remote-test.sh 会拷回本机的 web/e2e-results
+    volumes:
+      - ../web/e2e-results:/app/web/e2e-results
+    depends_on:
+      nginx:
+        condition: service_started
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: photonest
+      POSTGRES_USER: photonest
+      POSTGRES_PASSWORD: photonest
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U photonest -d photonest"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  data:

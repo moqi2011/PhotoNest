@@ -93,3 +93,29 @@ RUN npm ci --no-audit --no-fund
 COPY --chown=node:node docs/api /app/docs/api
 COPY --chown=node:node web ./
 CMD ["npm", "run", "check"]
+
+# ---------------------------------------------------------------------------
+# Web 前端构建产物，以及托管它的 Nginx（端到端测试用；生产目前挂载 WEB_DIST_DIR）
+
+FROM node:22-slim AS web-build
+
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web ./
+RUN npm run build
+
+FROM nginx:stable AS web
+
+COPY --from=web-build /web/dist /usr/share/nginx/html
+
+# ---------------------------------------------------------------------------
+# 端到端测试（scripts/remote-test.sh e2e）：Playwright 版本须与 web/package.json 中的一致
+
+FROM mcr.microsoft.com/playwright:v1.65.2-noble AS e2e
+
+WORKDIR /app/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web ./
+CMD ["npx", "playwright", "test"]

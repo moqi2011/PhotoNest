@@ -91,6 +91,7 @@ function onPointerUp(event: PointerEvent): void {
 <template>
   <div
     ref="track"
+    data-test="scrubber"
     class="scrubber relative h-full w-14 select-none cursor-ns-resize touch-none"
     role="scrollbar"
     aria-orientation="vertical"

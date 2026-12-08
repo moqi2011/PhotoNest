@@ -27,6 +27,13 @@ export const routes = [
     ],
   },
   {
+    // 检查登录状态失败（服务器不可用、限流等）时显示，重试后回到原地址
+    path: '/unavailable',
+    name: 'unavailable',
+    component: () => import('@/views/UnavailableView.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
@@ -41,8 +48,14 @@ export function safeNext(next: unknown): string {
 
 export function installGuards(router: Router): void {
   router.beforeEach(async (to) => {
+    if (to.name === 'unavailable') return
     const auth = useAuthStore()
-    await auth.ensureSession()
+    try {
+      await auth.ensureSession()
+    } catch {
+      // 不能让导航卡住而白屏
+      return { name: 'unavailable', query: { next: to.fullPath } }
+    }
     if (to.name === 'login' && auth.user) return safeNext(to.query.next)
     if (!to.meta.public && !auth.user) {
       return { name: 'login', query: to.fullPath === '/' ? {} : { next: to.fullPath } }

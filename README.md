@@ -47,6 +47,7 @@ uv run mypy .
 scripts/remote-test.sh                   # 后端 ruff + mypy + 全部测试，再跑 Web 前端的检查
 scripts/remote-test.sh pytest -k upload  # 后端：只跑指定命令
 scripts/remote-test.sh web               # Web 前端：接口类型、类型检查、lint、单元测试、构建
+scripts/remote-test.sh e2e               # 端到端（Playwright + Nginx + Django），结果与截图在 web/e2e-results/
 scripts/remote-test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py  # 性能测试
 ```
 

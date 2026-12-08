@@ -32,3 +32,23 @@ jobs:
       - run: npm ci
       - name: 接口类型、类型检查、lint、格式、单元测试、构建
         run: npm run check
+
+  # 端到端测试：与生产相同的 Nginx 配置、生产配置的 Django、构建好的前端
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Playwright
+        run: docker compose -f deploy/docker-compose.e2e.yml run --rm --build e2e
+      - name: 服务日志
+        if: failure()
+        run: docker compose -f deploy/docker-compose.e2e.yml logs --tail 100 seed api nginx
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-results
+          path: web/e2e-results/
+          retention-days: 7
+      - name: 清理
+        if: always()
+        run: docker compose -f deploy/docker-compose.e2e.yml down -v --remove-orphans

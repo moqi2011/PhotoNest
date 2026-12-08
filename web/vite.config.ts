@@ -30,5 +30,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.spec.ts'],
+    // e2e/ 下是 Playwright 的端到端测试，不在这里运行
   },
 })

@@ -201,7 +201,12 @@ const placeholderPattern = computed(() => {
 
 <template>
   <div class="relative h-full flex">
-    <div ref="scroller" class="scroller flex-1 h-full overflow-y-auto" @scroll.passive="onScroll">
+    <div
+      ref="scroller"
+      data-test="timeline"
+      class="scroller flex-1 h-full overflow-y-auto"
+      @scroll.passive="onScroll"
+    >
       <div class="relative w-full" :style="{ height: `${timeline.totalHeight}px` }">
         <div
           v-for="{ virtual, item } in rendered"
