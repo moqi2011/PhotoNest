@@ -598,6 +598,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenPair'
           description: ''
+  /api/v1/devices:
+    get:
+      operationId: devices_list
+      description: 我的已登录设备，最近使用的在前。
+      tags:
+      - devices
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePage'
+          description: ''
+  /api/v1/devices/{id}:
+    delete:
+      operationId: devices_destroy
+      description: |-
+        注销设备：Refresh Token 立即失效，Access Token 下一次请求即被拒绝（401）。
+
+        可以注销当前设备，相当于 iOS 端退出登录。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - devices
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/me:
     get:
       operationId: me_retrieve
@@ -809,6 +847,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CheckResponse'
+          description: ''
+  /api/v1/users:
+    get:
+      operationId: users_list
+      description: 用户目录，用于邀请共享相册成员。只列出启用的其他用户，不含自己。
+      parameters:
+      - in: query
+        name: q
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description: 按用户名或显示名搜索（包含即可，不区分大小写）
+      tags:
+      - users
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDirectoryPage'
           description: ''
 components:
   schemas:
@@ -1334,6 +1396,51 @@ components:
         * `exists` - exists
         * `deleted` - deleted
         * `missing` - missing
+    Device:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+          title: 设备名
+        model:
+          type: string
+          readOnly: true
+          title: 型号
+        os_version:
+          type: string
+          readOnly: true
+          title: 系统版本
+        app_version:
+          type: string
+          readOnly: true
+          title: App 版本
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        last_seen_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        is_current:
+          type: boolean
+          readOnly: true
+          description: 是否为发出这个请求的设备
+      required:
+      - app_version
+      - created_at
+      - id
+      - is_current
+      - last_seen_at
+      - model
+      - name
+      - os_version
     DeviceInfoRequest:
       type: object
       properties:
@@ -1352,6 +1459,28 @@ components:
           maxLength: 50
       required:
       - name
+    DevicePage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+      required:
+      - count
+      - next
+      - previous
+      - results
     Features:
       type: object
       properties:
@@ -1707,6 +1836,49 @@ components:
       - files
       - id
       - status
+    UserDirectory:
+      type: object
+      description: 用户目录只给出邀请成员需要的信息。
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+          title: 用户名
+          description: 必填；长度为150个字符或以下；只能包含字母、数字、特殊字符“@”、“.”、“-”和“_”。
+        display_name:
+          type: string
+          readOnly: true
+          title: 显示名
+      required:
+      - display_name
+      - id
+      - username
+    UserDirectoryPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserDirectory'
+      required:
+      - count
+      - next
+      - previous
+      - results
   securitySchemes:
     cookieAuth:
       type: apiKey
