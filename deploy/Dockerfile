@@ -6,7 +6,7 @@
 
 FROM ghcr.io/astral-sh/uv:0.13 AS uv
 
-FROM python:3.12-slim-bookworm AS base
+FROM python:3.12-slim-trixie AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -16,15 +16,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH=/opt/venv/bin:$PATH
 
-# intel-media-va-driver-non-free 在 Debian 的 non-free 源中，N100 核显（Alder Lake-N）需要它。
-# 注意：Debian 自带的 ffmpeg 能用 VAAPI；能否用 QSV 是 M0 的验证项之一，
-# 不行的话改用 jellyfin-ffmpeg（自带 oneVPL 与较新的 Intel 驱动）。
+# Debian 13 (trixie)：libvips 8.16、FFmpeg 7.1、ExifTool 13。
+# - libheif-plugin-libde265：HEIC（HEVC）解码插件，必须显式安装，否则读不了 iPhone 照片。
+#   不用 pip 的 pyvips-binary：它附带的 libheif 没有 HEVC 解码器。
+# - intel-media-va-driver-non-free 在 non-free 源中，N100 核显（Alder Lake-N）需要它。
+#   能否用 QSV 是 M0 的验证项之一，不行的话改用 jellyfin-ffmpeg。
 RUN sed -i 's/^Components: main$/Components: main non-free non-free-firmware/' \
         /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         libpq5 \
-        libvips42 \
+        libvips42t64 \
+        libheif-plugin-libde265 \
         libimage-exiftool-perl \
         ffmpeg \
         intel-media-va-driver-non-free \
@@ -41,6 +44,11 @@ WORKDIR /app
 # ---------------------------------------------------------------------------
 
 FROM base AS test
+
+# 测试用 libvips 的 heifsave 生成 HEIC 样张，需要 HEVC 编码插件（生产镜像不需要）
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libheif-plugin-x265 \
+    && rm -rf /var/lib/apt/lists/*
 
 # 以非 root 用户运行，/app 本身不可写，各工具的缓存放到 /tmp
 ENV DJANGO_SETTINGS_MODULE=photonest.settings.test \

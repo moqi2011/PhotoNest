@@ -90,6 +90,17 @@ def blob_path(sha256: str, ext: str) -> Path:
     return settings.ORIGINALS_ROOT / blob_relpath(sha256, ext)
 
 
+def derived_relpath(sha256: str) -> str:
+    """派生文件目录：3f/a9/3fa9c1...e2/，其下为 thumb.webp、preview.webp、live.mp4 等。"""
+    if not is_sha256(sha256):
+        raise ValueError(f"无效的 SHA-256：{sha256!r}")
+    return f"{sha256[:2]}/{sha256[2:4]}/{sha256}"
+
+
+def derived_dir(sha256: str) -> Path:
+    return settings.DERIVED_ROOT / derived_relpath(sha256)
+
+
 def upload_dir(session_id: uuid.UUID) -> Path:
     return settings.UPLOADS_ROOT / str(session_id)
 

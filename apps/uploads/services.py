@@ -26,6 +26,7 @@ from django.utils.dateparse import parse_datetime
 from apps.accounts.models import Device, User
 from apps.core import storage
 from apps.library.models import Asset, AssetFile, Blob, DeletedHash, FileRole
+from apps.processing.tasks import process_asset
 
 from . import errors
 from .models import UploadFile, UploadSession, UploadStatus
@@ -318,6 +319,7 @@ def complete_session(session_id: UUID, user: User) -> Asset:
             AssetFile(asset=asset, role=f.role, blob=blobs[f.role], filename=f.filename)
             for f in files
         )
+        _queue_processing(asset.id)
 
     session.status = UploadStatus.COMPLETED
     session.asset = asset
@@ -326,6 +328,11 @@ def complete_session(session_id: UUID, user: User) -> Asset:
     DeletedHash.objects.filter(owner=user, sha256=session.primary_sha256).delete()
     transaction.on_commit(lambda: storage.remove_upload_dir(session_id))
     return asset
+
+
+def _queue_processing(asset_id: UUID) -> None:
+    """事务提交后再投递，避免 worker 读到尚未提交的 Asset。"""
+    transaction.on_commit(lambda: process_asset.delay(str(asset_id)))
 
 
 def _missing_chunks(file: UploadFile) -> list[int]:

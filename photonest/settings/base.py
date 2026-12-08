@@ -192,6 +192,7 @@ SPECTACULAR_SETTINGS: dict[str, Any] = {
 CELERY_BROKER_URL = REDIS_URL
 CELERY_TASK_DEFAULT_QUEUE = "default"
 CELERY_TASK_ROUTES = {"apps.processing.tasks.*": {"queue": "media"}}
+CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
@@ -223,6 +224,21 @@ UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024
 UPLOAD_SESSION_TTL = timedelta(hours=48)
 UPLOAD_MAX_FILE_SIZE = 50 * 1024**3
 UPLOAD_CHECK_MAX_ITEMS = 1000
+
+# ---------------------------------------------------------------------------
+# 媒体处理（文档 03 第 4 节）
+# ---------------------------------------------------------------------------
+
+FFMPEG_BIN = env("PHOTONEST_FFMPEG", default="ffmpeg")
+FFPROBE_BIN = env("PHOTONEST_FFPROBE", default="ffprobe")
+# qsv：N100 核显（生产）；software：libx264（测试环境、没有核显的机器）。
+# 不做自动回退：核显不可用时转码任务失败并在管理后台提示（文档 03 第 4.2 节）
+TRANSCODE_ENCODER = env("PHOTONEST_TRANSCODE_ENCODER", default="qsv")
+THUMB_LONG_EDGE = 360
+THUMB_QUALITY = 75
+PREVIEW_LONG_EDGE = 2048
+PREVIEW_QUALITY = 85
+LIVE_VIDEO_LONG_EDGE = 1920
 
 # ---------------------------------------------------------------------------
 # 功能开关
@@ -268,4 +284,6 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": env("DJANGO_LOG_LEVEL", default="INFO")},
+    # libvips 在 INFO 级别会记录每一步操作
+    "loggers": {"pyvips": {"level": "WARNING"}},
 }
