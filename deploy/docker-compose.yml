@@ -1,0 +1,124 @@
+# 运行在 N100 上的全部服务（文档 05 第 1.3 节）
+#
+#   cd deploy && cp .env.example .env && 编辑 .env
+#   docker compose up -d --build
+
+name: photonest
+
+x-app: &app
+  image: photonest/server:${VERSION:-dev}
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://photonest:${POSTGRES_PASSWORD:?}@postgres:5432/photonest
+    REDIS_URL: redis://redis:6379/0
+  restart: unless-stopped
+  volumes:
+    - ${SSD_DIR:?}/derived:/data/derived
+    - ${SSD_DIR:?}/uploads:/data/uploads
+    - ${NFS_DIR:?}/originals:/data/originals
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  nginx:
+    image: nginx:stable
+    restart: unless-stopped
+    ports:
+      # 对公网只开放这一个端口（路由器转发到这里）
+      - "${HTTPS_PORT:-8443}:443"
+      # 内网 HTTP，只监听内网网卡地址，供 iOS 在家时直连
+      - "${LAN_IP:?}:${LAN_HTTP_PORT:-8080}:80"
+    environment:
+      SERVER_NAME: ${SERVER_NAME:?}
+      LAN_CIDR: ${LAN_CIDR:?}
+      SIGNED_URL_SECRET: ${SIGNED_URL_SECRET:?}
+      NGINX_ENVSUBST_FILTER: "^(SERVER_NAME|LAN_CIDR|SIGNED_URL_SECRET)$"
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ${CERT_DIR:?}:/etc/nginx/certs:ro
+      - static:/srv/static:ro
+      - ${WEB_DIST_DIR:-./web-dist}:/usr/share/nginx/html:ro
+      - ${SSD_DIR:?}/derived:/data/derived:ro
+      - ${NFS_DIR:?}/originals:/data/originals:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    command: ["api"]
+    volumes:
+      - ${SSD_DIR:?}/derived:/data/derived
+      - ${SSD_DIR:?}/uploads:/data/uploads
+      - ${NFS_DIR:?}/originals:/data/originals
+      - static:/app/staticfiles
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/server/ping', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    devices:
+      - /dev/dri:/dev/dri  # N100 核显，用于视频硬件转码
+    group_add:
+      # 宿主机上 /dev/dri/renderD128 所属 render 组的 GID：getent group render
+      - "${RENDER_GID:?}"
+
+  beat:
+    <<: *app
+    command: ["beat"]
+    volumes: []
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: photonest
+      POSTGRES_USER: photonest
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      # 必须在本地 SSD 上，不能放在 NFS 上
+      - ${SSD_DIR:?}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U photonest -d photonest"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - ${SSD_DIR:?}/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  ddns:
+    # 公网 IP 变化时自动更新域名解析；首次运行后在 http://<LAN_IP>:9876 配置
+    image: jeessy/ddns-go
+    restart: unless-stopped
+    network_mode: host
+    # Web 配置页只监听内网地址，不能暴露到公网（IPv6 下没有 NAT 挡着）
+    command: ["-l", "${LAN_IP:?}:9876", "-f", "300"]
+    volumes:
+      - ${SSD_DIR:?}/ddns-go:/root
+
+volumes:
+  static:

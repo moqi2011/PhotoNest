@@ -11,10 +11,12 @@ db.sqlite3-journal
 *.log
 media/
 staticfiles/
+var/
 
 # Secrets
 .env
 .env.*
+!.env.example
 
 # IDE
 .idea/
@@ -22,8 +24,14 @@ staticfiles/
 
 # OS
 .DS_Store
+._*
 
 # Frontend (planned)
 node_modules/
 dist/
 web/dist/
+
+# Tooling
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

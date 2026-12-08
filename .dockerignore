@@ -1,0 +1,15 @@
+.git
+._*
+.venv
+**/__pycache__
+**/*.pyc
+.mypy_cache
+.ruff_cache
+.pytest_cache
+var/
+docs/
+web/
+ios/
+deploy/.env
+deploy/web-dist
+.env
