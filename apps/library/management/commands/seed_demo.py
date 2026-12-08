@@ -20,6 +20,7 @@ from typing import Any
 import pyvips
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandParser
+from exiftool import ExifToolHelper
 
 from apps.accounts.models import User
 from apps.core import storage
@@ -30,6 +31,15 @@ from apps.processing import pipeline
 ASPECTS = [(4 / 3, 40), (3 / 4, 35), (1.0, 8), (16 / 9, 8), (9 / 16, 6), (3.0, 3)]
 LONG_EDGE = 1200
 TZ_OFFSET_MINUTES = 480  # 东八区
+
+# 写进照片的 EXIF：三颗镜头（焦距、光圈与 iPhone 一致），详情侧栏据此显示拍摄参数
+LENSES = [
+    ("iPhone 16 Pro back triple camera 6.765mm f/1.78", 6.765, 24, 1.78),
+    ("iPhone 16 Pro back triple camera 2.22mm f/2.2", 2.22, 13, 2.2),
+    ("iPhone 16 Pro back triple camera 15.66mm f/2.8", 15.66, 120, 2.8),
+]
+# 约六成照片带位置
+PLACES = [(31.2304, 121.4737), (30.2590, 120.1300), (39.9087, 116.3975), (35.0116, 135.7681)]
 
 
 class Command(BaseCommand):
@@ -62,10 +72,13 @@ class Command(BaseCommand):
 
         now = datetime.fromisoformat(options["now"]).astimezone(UTC)
         times = self._capture_times(rng, now, options["months"], options["photos"])
-        with tempfile.TemporaryDirectory() as tmp:
+        # -n：按数值写入（曝光时间 0.008、纬度 31.23），不经 ExifTool 的显示格式转换
+        self.exiftool = ExifToolHelper(common_args=["-n"])
+        with self.exiftool, tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             for index, taken in enumerate(times):
                 path = self._photo(rng, work / f"IMG_{index:04d}.JPG")
+                self._write_exif(path, taken, rng)
                 self._create(user, AssetType.PHOTO, {"original": path}, taken, rng)
             for index in range(options["videos"]):
                 path = work / f"MOV_{index:04d}.MOV"
@@ -112,6 +125,34 @@ class Command(BaseCommand):
         image = bands[0].bandjoin(bands[1:]).cast("uchar").copy(interpretation="srgb")
         image.jpegsave(str(path), Q=80)
         return path
+
+    def _write_exif(self, path: Path, taken: datetime, rng: random.Random) -> None:
+        lens, focal, focal35, aperture = rng.choice(LENSES)
+        local = taken + timedelta(minutes=TZ_OFFSET_MINUTES)
+        tags = {
+            "Make": "Apple",
+            "Model": "iPhone 16 Pro",
+            "LensModel": lens,
+            "FocalLength": focal,
+            "FocalLengthIn35mmFormat": focal35,
+            "FNumber": aperture,
+            "ExposureTime": 1 / rng.choice([30, 60, 120, 250, 500, 1000, 2000]),
+            "ISO": rng.choice([50, 64, 80, 100, 200, 400, 800, 1600]),
+            "DateTimeOriginal": local.strftime("%Y:%m:%d %H:%M:%S"),
+            "OffsetTimeOriginal": "+08:00",
+        }
+        if rng.random() < 0.6:
+            lat, lon = rng.choice(PLACES)
+            tags |= {
+                "GPSLatitude": round(lat + rng.uniform(-0.02, 0.02), 6),
+                "GPSLatitudeRef": "N",
+                "GPSLongitude": round(lon + rng.uniform(-0.02, 0.02), 6),
+                "GPSLongitudeRef": "E",
+            }
+        args = [f"-{name}={value}" for name, value in tags.items()]
+        self.exiftool.execute("-overwrite_original", *args, str(path))
+        if self.exiftool.last_stderr and "Warning" in self.exiftool.last_stderr:
+            raise RuntimeError(f"exiftool: {self.exiftool.last_stderr.strip()}")
 
     def _create(
         self,

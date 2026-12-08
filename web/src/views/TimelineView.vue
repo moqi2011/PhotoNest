@@ -12,7 +12,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
-import type { AssetListItem } from '@/api/types'
+import type { AssetDetail, AssetListItem } from '@/api/types'
 import AssetTile from '@/components/timeline/AssetTile.vue'
 import TimeScrubber from '@/components/timeline/TimeScrubber.vue'
 import PhotoViewer from '@/components/viewer/PhotoViewer.vue'
@@ -223,6 +223,18 @@ function onViewerClose(id: string | null): void {
   else void router.replace({ query: queryWith(null) })
 }
 
+/** 在详情侧栏里改了收藏等：更新时间线上的这张（收藏角标） */
+function onViewerUpdated(detail: AssetDetail): void {
+  const key = detail.local_date.slice(0, 7)
+  const assets = loadedAssets.value.get(key)
+  const index = assets?.findIndex((a) => a.id === detail.id) ?? -1
+  if (!assets || index < 0) return
+  const next = [...assets]
+  next[index] = { ...assets[index]!, is_favorite: detail.is_favorite }
+  loadedAssets.value = new Map(loadedAssets.value).set(key, next)
+  queryClient.setQueryData(timelineKeys.month(key), next)
+}
+
 function onViewerLoadMonth(key: string): void {
   const month = monthByKey.value.get(key)
   if (month && !failedMonths.value.has(key)) void loadMonth(month)
@@ -315,6 +327,7 @@ const placeholderPattern = computed(() => {
       @load-month="onViewerLoadMonth"
       @change="onViewerChange"
       @close="onViewerClose"
+      @updated="onViewerUpdated"
     />
 
     <TimeScrubber

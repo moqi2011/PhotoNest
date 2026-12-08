@@ -36,6 +36,8 @@ async function monthAssets(page: Page): Promise<{ from: string; to: string; ids:
 }
 
 const viewer = (page: Page) => page.locator('.pswp')
+/** 打开动画结束后查看器才响应键盘 */
+const opened = (page: Page) => page.locator('.pswp[data-opened]')
 const currentSlide = (page: Page) => page.locator('.pswp__item[aria-hidden="false"]')
 
 function assetParam(page: Page): string | null {
@@ -50,6 +52,7 @@ async function expectImageShown(page: Page): Promise<void> {
     .toBe(true)
   // 显示的是大图（preview），不是缩略图
   await expect(img).toHaveAttribute('src', /\/preview\.webp\?/)
+  await expect(opened(page)).toBeVisible()
 }
 
 test('点缩略图打开大图，左右键切换，Esc 关闭', async ({ page }, testInfo) => {

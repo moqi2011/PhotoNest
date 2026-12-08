@@ -8,12 +8,13 @@
 import 'photoswipe/style.css'
 
 import PhotoSwipe from 'photoswipe'
-import { useMessage } from 'naive-ui'
-import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { darkTheme, NConfigProvider, useMessage } from 'naive-ui'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { api, ApiError, unwrap } from '@/api/client'
-import type { AssetListItem } from '@/api/types'
+import type { AssetDetail, AssetListItem } from '@/api/types'
+import AssetInfoPanel from '@/components/viewer/AssetInfoPanel.vue'
 import type { Month } from '@/timeline/model'
 import { installContent, liveVideo, playLive, stopLive } from '@/viewer/content'
 import { buildSequence, findAsset, locate, monthKeyOf } from '@/viewer/sequence'
@@ -34,6 +35,8 @@ const emit = defineEmits<{
   change: [id: string]
   /** 用户关闭了查看器（按 Esc、点关闭、下滑），参数为最后看的那张 */
   close: [id: string | null]
+  /** 在详情侧栏里改了照片（收藏、备注） */
+  updated: [asset: AssetDetail]
 }>()
 
 const { t } = useI18n()
@@ -45,6 +48,50 @@ const pswp = shallowRef<PhotoSwipe | null>(null)
 const waiting = new Set<number>()
 /** 由 assetId 变为 null 引起的关闭（浏览器后退），不再通知父组件 */
 let closingFromProps = false
+
+// ---- 详情侧栏 ----------------------------------------------------------------
+// 渲染在 PhotoSwipe 的根元素里：PhotoSwipe 会把焦点限制在根元素内，侧栏的输入框才能获得焦点
+
+const INFO_WIDTH = 360
+/** 窄于这个宽度时侧栏盖住整个屏幕，不缩小照片区域 */
+const INFO_SIDE_BY_SIDE_MIN = 768
+const INFO_STORAGE_KEY = 'photonest.viewer.info'
+
+const infoOpen = ref(localStorage.getItem(INFO_STORAGE_KEY) === '1')
+const infoHost = shallowRef<HTMLElement | null>(null)
+/** 当前这一张（响应式，侧栏用） */
+const current = ref<string | null>(null)
+
+function sideBySide(): boolean {
+  return window.innerWidth >= INFO_SIDE_BY_SIDE_MIN
+}
+
+function toggleInfo(): void {
+  infoOpen.value = !infoOpen.value
+}
+
+watch(infoOpen, (open) => {
+  localStorage.setItem(INFO_STORAGE_KEY, open ? '1' : '0')
+  applyInfoLayout()
+})
+
+function applyInfoLayout(): void {
+  const instance = pswp.value
+  if (!instance?.element) return
+  instance.element.classList.toggle('pv-info-open', infoOpen.value)
+  instance.element.style.setProperty('--pv-info-width', sideBySide() ? `${INFO_WIDTH}px` : '100%')
+  // 打开动画进行中时重新计算布局会打断动画，PhotoSwipe 就一直停在“正在打开”：
+  // 不响应键盘、不能关闭。等动画结束再算（初始布局已经由 getViewportSizeFn 考虑了侧栏）
+  if (instance.opener.isOpen) instance.updateSize(true)
+  else instance.on('openingAnimationEnd', () => instance.updateSize(true))
+}
+
+function isEditable(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+  )
+}
 
 function assetAt(index: number): AssetListItem | undefined {
   const located = locate(sequence.value, index)
@@ -60,6 +107,10 @@ function assetAt(index: number): AssetListItem | undefined {
 function currentId(): string | null {
   const slide = pswp.value?.currSlide?.data as ViewerSlide | undefined
   return slide?.assetId ?? null
+}
+
+function syncCurrent(): void {
+  current.value = currentId()
 }
 
 /** 查看器外照片的序号：先在已加载的月份里找，找不到就查这张照片属于哪个月，加载那个月 */
@@ -132,6 +183,11 @@ function create(index: number): void {
     arrowNextTitle: t('viewer.next'),
     errorMsg: t('viewer.imageFailed'),
     indexIndicatorSep: ' / ',
+    // 详情侧栏打开时，照片只占侧栏左边的区域
+    getViewportSizeFn: () => ({
+      x: window.innerWidth - (infoOpen.value && sideBySide() ? INFO_WIDTH : 0),
+      y: window.innerHeight,
+    }),
   })
 
   instance.addFilter('numItems', () => sequence.value.total)
@@ -161,13 +217,46 @@ function create(index: number): void {
   registerToolbar(instance)
 
   instance.on('change', () => {
+    syncCurrent()
     const id = currentId()
     if (id) emit('change', id)
+  })
+  // 侧栏里的输入框中按键是打字，不是翻页、关闭；I 键开关侧栏
+  instance.on('keydown', (event) => {
+    const e = event.originalEvent
+    if (isEditable(e.target)) {
+      event.preventDefault()
+      if (e.key === 'Escape') (e.target as HTMLElement).blur()
+      return
+    }
+    if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      event.preventDefault()
+      toggleInfo()
+    }
+  })
+  // 打开动画结束后 PhotoSwipe 才开始响应键盘；端到端测试据此等待
+  instance.on('openingAnimationEnd', () => instance.element?.setAttribute('data-opened', ''))
+  instance.on('afterInit', () => {
+    const host = document.createElement('div')
+    host.className = 'pv-info-host'
+    instance.element?.append(host)
+    infoHost.value = host
+    syncCurrent()
+    applyInfoLayout()
+  })
+  // 窗口在宽屏与窄屏之间变化时，侧栏在并排与全屏覆盖之间切换
+  instance.on('resize', () => {
+    instance.element?.style.setProperty(
+      '--pv-info-width',
+      sideBySide() ? `${INFO_WIDTH}px` : '100%',
+    )
   })
   instance.on('close', () => {
     if (!closingFromProps) emit('close', currentId())
   })
   instance.on('destroy', () => {
+    infoHost.value = null
+    current.value = null
     pswp.value = null
     waiting.clear()
     closingFromProps = false
@@ -211,6 +300,26 @@ function registerToolbar(instance: PhotoSwipe): void {
       },
     })
     instance.ui?.registerElement({
+      name: 'info',
+      order: 9,
+      isButton: true,
+      appendTo: 'bar',
+      title: t('viewer.info'),
+      html: {
+        isCustomSVG: true,
+        inner:
+          '<circle class="pv-icn-line" cx="16" cy="16" r="9.5"/><path class="pv-icn-line" d="M16 15v6"/><circle cx="16" cy="11.2" r="1.6" class="pv-icn-dot"/>',
+      },
+      onClick: () => toggleInfo(),
+      onInit: (el, ps) => {
+        el.dataset.test = 'viewer-info'
+        const update = (): void => el.setAttribute('aria-pressed', String(infoOpen.value))
+        // 在组件 setup 之外创建的 watch 不会随组件停止，查看器关闭时手动停止
+        ps.on('destroy', watch(infoOpen, update))
+        update()
+      },
+    })
+    instance.ui?.registerElement({
       name: 'download',
       order: 8,
       isButton: true,
@@ -219,7 +328,7 @@ function registerToolbar(instance: PhotoSwipe): void {
       title: t('viewer.download'),
       html: {
         isCustomSVG: true,
-        inner: '<path class="pv-icn-download" d="M16 6v14m0 0-6-6m6 6 6-6M8 24h16"/>',
+        inner: '<path class="pv-icn-line" d="M16 6v14m0 0-6-6m6 6 6-6M8 24h16"/>',
       },
       onInit: (el, ps) => {
         el.setAttribute('download', '')
@@ -249,6 +358,7 @@ watch(
         instance.refreshSlideContent(index)
         // 当前这一张原来是占位：现在知道是哪张照片了，同步到地址栏
         if (index === instance.currIndex) {
+          syncCurrent()
           const id = currentId()
           if (id) emit('change', id)
         }
@@ -289,8 +399,17 @@ onBeforeUnmount(() => pswp.value?.destroy())
 </script>
 
 <template>
-  <!-- PhotoSwipe 自己把界面加到 body 上 -->
+  <!-- PhotoSwipe 自己把界面加到 body 上；详情侧栏放进它的根元素 -->
   <span hidden />
+  <Teleport v-if="infoHost && infoOpen && current" :to="infoHost">
+    <NConfigProvider :theme="darkTheme" abstract>
+      <AssetInfoPanel
+        :asset-id="current"
+        @close="infoOpen = false"
+        @updated="emit('updated', $event)"
+      />
+    </NConfigProvider>
+  </Teleport>
 </template>
 
 <style>
@@ -383,7 +502,20 @@ onBeforeUnmount(() => pswp.value?.destroy())
 }
 
 /* 线条图标：PhotoSwipe 把 .pswp__icn 的 color 设为深色（给描边阴影用），不能用 currentColor */
-.pswp .pv-icn-download {
+.pswp .pv-icn-dot {
+  fill: var(--pswp-icon-color);
+}
+
+/* 侧栏打开时，工具栏与“下一张”按钮让出侧栏的位置（窄屏时侧栏盖住全部，无所谓） */
+.pswp.pv-info-open .pswp__top-bar {
+  width: calc(100% - var(--pv-info-width));
+}
+
+.pswp.pv-info-open .pswp__button--arrow--next {
+  right: var(--pv-info-width);
+}
+
+.pswp .pv-icn-line {
   fill: none;
   stroke: var(--pswp-icon-color);
   stroke-width: 3;
