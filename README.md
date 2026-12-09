@@ -46,6 +46,7 @@ uv run mypy .
 ```bash
 scripts/test.sh                   # 后端 ruff + mypy + 全部测试、数据库备份脚本测试，再跑 Web 前端的检查
 scripts/test.sh backup            # 数据库备份与恢复脚本
+scripts/gen-thumbhash-vectors.sh  # 升级前端 thumbhash 后重新生成 ThumbHash 测试向量
 scripts/test.sh pytest -k upload  # 后端：只跑指定命令
 scripts/test.sh web               # Web 前端：接口类型、类型检查、lint、单元测试、构建
 scripts/test.sh e2e               # 端到端（Playwright + Nginx + Django），结果与截图在 web/e2e-results/

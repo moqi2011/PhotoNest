@@ -1,7 +1,8 @@
 """ThumbHash 编码：约 25 字节的模糊占位图（文档 03 第 4.2 节）。
 
 移植自官方参考实现 rgbaToThumbHash（https://github.com/evanw/thumbhash，MIT）。
-与参考实现逐字节一致，见 tests/test_thumbhash.py 中由官方 JS 包生成的测试向量。
+与参考实现逐字节一致（tests/test_thumbhash.py，测试向量由官方 JS 包生成）。例外是常数通道
+（如纯色图）：AC 系数只是被放大的浮点误差，随求和顺序变化，但该通道的 scale 量化为 0，不影响解码。
 
 与逐行照搬的区别：
 - JS 的 Math.round 对 .5 向上取整，Python 的 round 是银行家舍入，这里用 _js_round。
