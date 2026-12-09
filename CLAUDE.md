@@ -1,0 +1,73 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+PhotoNest：家庭私有相册备份系统。Django + DRF 服务端、Vue 3 Web 端，iOS App 尚未开始。设计文档在 `docs/`（01 需求 … 05 部署），任务与进度以 `docs/06-开发计划.md` 为准，完成一项就在那里打勾并补充说明。文档、注释、提交说明都用中文。
+
+## 命令
+
+测试统一在本机 Docker 中运行（与生产相同的 libvips/ExifTool/FFmpeg，数据库用 PostgreSQL），镜像从当前工作区构建：
+
+```bash
+scripts/test.sh                        # 后端 ruff + ruff format --check + mypy + pytest，再跑 Web 检查
+scripts/test.sh pytest tests/test_uploads.py -k resume   # 后端：只跑指定命令（替换默认 CMD）
+scripts/test.sh web                    # Web：check:api、vue-tsc、eslint、prettier、vitest、build
+scripts/test.sh web npx vitest run src/timeline/layout.spec.ts
+scripts/test.sh e2e                    # Playwright 端到端（生产 Nginx 配置 + 生产配置 Django），结果在 web/e2e-results/
+scripts/test.sh e2e npx playwright test -g 时间线
+scripts/test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py   # 5 万条数据的性能测试，默认跳过
+```
+
+- `scripts/test.sh` 结束时会 `down` 测试用的 compose 项目，不要同时跑两个实例（例如后端测试与 e2e 并行）。
+- 本机不装系统库时 Django 无法启动；本地开发见 README（`uv sync`、`deploy/docker-compose.dev.yml` 起 PostgreSQL + Redis、`runserver`；Web 用 `cd web && npm run dev`，`/api` 代理到 8000）。
+- 测试 settings 为 `photonest.settings.test`：Celery eager、locmem 缓存、软件转码（`TRANSCODE_ENCODER = "software"`）。
+
+### 接口变更流程
+
+`docs/api/openapi.yaml` 是冻结的接口契约，`tests/test_openapi.py` 与 Web 的 `npm run check:api` 都会在它与代码不一致时失败：
+
+1. 改后端接口后运行 `scripts/export-openapi.sh` 重新导出，检查 diff；
+2. 在 `web/` 运行 `npm run gen:api` 重新生成 `src/api/schema.d.ts`（不要手改）；
+3. 同步更新文档 04 的接口描述。
+
+## 架构
+
+### 服务端（`apps/`）
+
+- **core**：基础设施。`ids.uuid7`（所有对外 ID 都是 UUIDv7）、`permissions.OwnedQuerySetMixin`、`exceptions`（统一错误格式 `{"error": {"code","message","details"}}`，业务错误继承 `APIError`）、`storage`（存储抽象）、`files`（签名 URL 与 X-Accel-Redirect）、`/server/ping`。
+- **accounts**：自定义 `User`（UUID 主键、配额），Web 用 Session + CSRF，iOS 用 simplejwt（Refresh Token 绑定 `Device`，刷新时轮换，注销设备即失效），django-axes 防爆破。
+- **uploads**：分片上传协议。`check`（L2 云标识 / L3 哈希去重，只查当前用户）→ 创建会话（配额检查）→ `PUT chunks/{n}` → `complete`（合并时算 SHA-256，复用已有 Blob 即 L4 秒传，事务内建 Asset；幂等，重复调用返回同一 `asset_id`）。并发场景靠行锁 + 重试，测试在 `tests/test_uploads_concurrency.py`。
+- **library**：数据模型核心。`Blob`（内容寻址的物理文件，跨用户共享）← `AssetFile`（role：原图 / Live 视频 / edited …）← `Asset`（用户的一张照片/视频）；`Derivative` 按 Blob 生成，相同文件只处理一次。浏览接口：游标分页的 `/assets`、按月统计的 `/assets/buckets`、批量操作、下载（Live Photo 打包 zip，多选流式生成 zip）。
+- **processing**：Celery 任务链（`media` 队列），`pipeline.py` 里每一步（元数据 → thumb/preview/ThumbHash → Live 视频转码）独立把 done/failed/skipped 写入 `Asset.processing`，可单独重跑；完成发 `asset_ready` 信号。
+- **albums**：个人相册。`sharing`、`places`、`ai` 目前是占位应用（M2/M3）。
+- 业务逻辑放在各应用的 `services.py`，视图保持薄。
+
+### 存储与文件分发（跨 core / deploy 的关键约定）
+
+- `originals/` 在 NAS 上经 NFS 挂载，内容寻址、只写一次。NFS 没挂上时目录是本地空目录，所以**写原文件前必须调用 `storage.require_originals_volume()`**（检查 `.photonest-volume` 标记，失败返回 503）。写入走 `originals/.tmp/` → fsync → 同文件系统内 rename，不能从本地 SSD 直接 rename 到 NFS。
+- 派生文件目录名是 `HMAC(DERIVED_KEY, sha256)`，不在 URL 中暴露文件哈希。
+- 派生文件用签名 URL `/m/d/...?e=&s=`，由 Nginx `secure_link` 校验后直接发送；签名算法在 `apps/core/files.py` 和 `deploy/nginx/templates/photonest-locations.inc.template` 两处，必须一致。开发环境由 Django 的 `dev_derived_file` 代替 Nginx。
+- 原文件由 Django 鉴权后返回 `X-Accel-Redirect` 到 `/_protected/`（Nginx internal）。
+
+### 权限隔离
+
+返回用户资源的视图继承 `OwnedQuerySetMixin`，别人的资源一律返回 **404**（不是 403）。每个这类接口都要有一条跨用户测试：`tests/isolation.py` 的 `assert_hidden_from(other_user, "get", url)`。
+
+### Web（`web/src/`）
+
+Vite + Vue 3 + TS + Pinia + TanStack Query + Naive UI + UnoCSS，TypeScript 锁定 5.9。`api/client.ts` 基于 openapi-fetch：写操作自动带 `X-CSRFToken`，错误统一为 `ApiError`，任何 401 跳转登录页。核心逻辑是可单测的纯 TS 模块，`.vue` 组件只做展示：
+
+- `timeline/`：用 `buckets` 估算各月高度 → 按月加载 → justified layout + 虚拟滚动；多选（`selection.ts`，Shift 连选跨未加载月份）；相册页复用同一套布局。
+- `viewer/`：PhotoSwipe 大图。序号由按月统计算出，可在整个图库上翻页，未加载的月份先占位；地址栏 `?asset=<id>` 可直达、后退关闭。
+
+### 部署与测试环境（`deploy/`）
+
+- 一个多阶段 `Dockerfile`：`base`（系统依赖）→ `test` / `runtime`，以及 `web-test`、`web-build`、`web`（Nginx）、`e2e`（Playwright，版本须与 `web/package.json` 一致）。
+- `docker-compose.test.yml`（后端/Web 检查）、`docker-compose.e2e.yml`（整套环境，`seed_demo` 走真实媒体处理生成演示照片）、`docker-compose.yml`（生产，N100）、`docker-compose.dev.yml`（本地开发的 PostgreSQL + Redis）。
+- 部署步骤与 M0 验收清单在 `deploy/README.md`。CI（`.github/workflows/ci.yml`）跑同样的三套：backend、web、e2e。
+
+## 约定
+
+- HEIC 依赖 Debian trixie 系统 libvips + `libheif-plugin-libde265`，不要换成 pyvips-binary（不带 HEVC 解码器）。
+- Live 视频转码在生产必须用核显 QSV，不可用时报错，不回退到 CPU。
+- 提交说明：一句中文、以句号结尾，属于某里程碑时注明，如“实现相册界面（M1c）。”；需要时空一行写要点。
