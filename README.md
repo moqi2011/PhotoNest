@@ -17,7 +17,7 @@ docs/        设计文档
 
 需要 [uv](https://docs.astral.sh/uv/) 和 Docker。uv 会自动下载 Python 3.12。
 媒体处理依赖系统库：libvips（含 `libheif-plugin-libde265` 才能读 HEIC）、ExifTool、FFmpeg，
-Debian/Ubuntu 上的包名见 `deploy/Dockerfile`。没有这些库时 Django 无法启动，可以只用下面的远程测试。
+Debian/Ubuntu 上的包名见 `deploy/Dockerfile`。没有这些库时 Django 无法启动，可以只用下面的 Docker 测试。
 
 ```bash
 uv sync                                               # 安装依赖（首次会生成 uv.lock）
@@ -37,21 +37,21 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy .
 ```
 
-测试使用 PostgreSQL（与生产一致），本机没有数据库时用下面的远程测试。
+测试使用 PostgreSQL（与生产一致），平时用下面的脚本在 Docker 中运行。
 
-### 远程测试
+### 在 Docker 中测试
 
-在测试主机上跑完整测试：PostgreSQL 数据库，系统依赖（ExifTool、libvips、FFmpeg）与生产镜像相同。
+在本机 Docker 中跑完整测试：PostgreSQL 数据库，系统依赖（ExifTool、libvips、FFmpeg）与生产镜像相同。
 
 ```bash
-scripts/remote-test.sh                   # 后端 ruff + mypy + 全部测试，再跑 Web 前端的检查
-scripts/remote-test.sh pytest -k upload  # 后端：只跑指定命令
-scripts/remote-test.sh web               # Web 前端：接口类型、类型检查、lint、单元测试、构建
-scripts/remote-test.sh e2e               # 端到端（Playwright + Nginx + Django），结果与截图在 web/e2e-results/
-scripts/remote-test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py  # 性能测试
+scripts/test.sh                   # 后端 ruff + mypy + 全部测试，再跑 Web 前端的检查
+scripts/test.sh pytest -k upload  # 后端：只跑指定命令
+scripts/test.sh web               # Web 前端：接口类型、类型检查、lint、单元测试、构建
+scripts/test.sh e2e               # 端到端（Playwright + Nginx + Django），结果与截图在 web/e2e-results/
+scripts/test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py  # 性能测试
 ```
 
-脚本会把工作区（含未提交的修改）同步到测试主机，在 `deploy/docker-compose.test.yml` 中运行。测试主机需要能 SSH 登录、装有 Docker；默认主机别名为 `photonest-test`（在 `~/.ssh/config` 中配置），可用 `PHOTONEST_TEST_HOST` 覆盖。
+脚本从当前工作区（含未提交的修改）构建镜像，在 `deploy/docker-compose.test.yml`（端到端为 `deploy/docker-compose.e2e.yml`）中运行，需要本机装有 Docker 且当前用户能直接使用。
 
 ## 约定
 

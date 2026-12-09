@@ -2,7 +2,7 @@
 
 数据量大，默认不运行：
 
-    scripts/remote-test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py
+    scripts/test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py
 """
 
 import hashlib

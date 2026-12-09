@@ -1,5 +1,5 @@
 # 端到端测试环境：与生产相同的 Nginx 配置、生产配置的 Django、构建好的前端。
-# 通常不直接使用，而是在本机运行 scripts/remote-test.sh e2e。
+# 通常不直接使用，而是运行 scripts/test.sh e2e。
 #
 #   docker compose -f deploy/docker-compose.e2e.yml run --rm --build e2e
 #   docker compose -f deploy/docker-compose.e2e.yml down -v
@@ -24,7 +24,7 @@ x-app: &app
     # 与生产一致：127.0.0.1 给容器内的健康检查用
     DJANGO_ALLOWED_HOSTS: photonest.e2e,127.0.0.1
     DJANGO_CSRF_TRUSTED_ORIGINS: https://photonest.e2e
-    # 测试主机没有 Intel 核显
+    # 测试环境不使用 Intel 核显
     PHOTONEST_TRANSCODE_ENCODER: software
     API_WORKERS: "2"
   volumes:
@@ -112,7 +112,7 @@ services:
       E2E_BASE_URL: https://photonest.e2e
       E2E_USERNAME: e2e
       E2E_PASSWORD: e2e-password-123
-    # 测试结果与截图，scripts/remote-test.sh 会拷回本机的 web/e2e-results
+    # 测试结果与截图写到本机的 web/e2e-results
     volumes:
       - ../web/e2e-results:/app/web/e2e-results
     depends_on:

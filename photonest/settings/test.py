@@ -1,6 +1,6 @@
 """pytest 使用的配置。数据库与生产一致使用 PostgreSQL，不依赖 Redis。
 
-通常用 scripts/remote-test.sh 在测试主机上运行。在有 PostgreSQL 的机器上直接运行时，
+通常用 scripts/test.sh 在 Docker 中运行。在有 PostgreSQL 的机器上直接运行时，
 用 TEST_DATABASE_URL 指定数据库（默认与开发环境相同）。
 """
 
@@ -25,7 +25,7 @@ CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
 
-# 测试主机没有 Intel 核显
+# 测试环境不使用 Intel 核显
 TRANSCODE_ENCODER = "software"
 
 # 加快测试中的密码哈希

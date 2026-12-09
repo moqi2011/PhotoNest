@@ -13,11 +13,11 @@ Django 需要在 8000 端口运行（见仓库根目录 README）。
 
 ## 检查
 
-和后端一样，检查在测试主机上运行：
+和后端一样，检查在 Docker 中运行：
 
 ```bash
-scripts/remote-test.sh web                  # 接口类型、类型检查、lint、格式、单元测试、构建
-scripts/remote-test.sh web npm test         # 只跑指定命令
+scripts/test.sh web                  # 接口类型、类型检查、lint、格式、单元测试、构建
+scripts/test.sh web npm test         # 只跑指定命令
 ```
 
 ## 接口类型

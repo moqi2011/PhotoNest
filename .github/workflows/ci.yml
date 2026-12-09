@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  # 与 scripts/remote-test.sh 相同：在测试镜像中运行（libvips、ExifTool、FFmpeg 与生产一致）
+  # 与 scripts/test.sh 相同：在测试镜像中运行（libvips、ExifTool、FFmpeg 与生产一致）
   backend:
     runs-on: ubuntu-latest
     steps:

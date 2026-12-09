@@ -1,7 +1,7 @@
 # PhotoNest 服务端镜像：api / worker / beat 共用
 #
 # 构建（在仓库根目录）：docker compose -f deploy/docker-compose.yml build
-# 阶段：base（系统依赖）→ test（开发依赖，供 scripts/remote-test.sh 使用）
+# 阶段：base（系统依赖）→ test（开发依赖，供 scripts/test.sh 使用）
 #                       → runtime（生产镜像，最后一个阶段，默认构建目标）
 
 FROM ghcr.io/astral-sh/uv:0.13 AS uv
@@ -80,7 +80,7 @@ ENTRYPOINT ["deploy/docker-entrypoint.sh"]
 CMD ["api"]
 
 # ---------------------------------------------------------------------------
-# Web 前端的检查（scripts/remote-test.sh web）：接口类型、类型检查、lint、格式、单元测试、构建
+# Web 前端的检查（scripts/test.sh web）：接口类型、类型检查、lint、格式、单元测试、构建
 
 FROM node:22-slim AS web-test
 
@@ -110,7 +110,7 @@ FROM nginx:stable AS web
 COPY --from=web-build /web/dist /usr/share/nginx/html
 
 # ---------------------------------------------------------------------------
-# 端到端测试（scripts/remote-test.sh e2e）：Playwright 版本须与 web/package.json 中的一致
+# 端到端测试（scripts/test.sh e2e）：Playwright 版本须与 web/package.json 中的一致
 
 FROM mcr.microsoft.com/playwright:v1.65.2-noble AS e2e
 

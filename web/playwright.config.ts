@@ -1,6 +1,6 @@
 /**
  * 端到端测试：在 deploy/docker-compose.e2e.yml 的环境里运行（真实的 Nginx、Django、PostgreSQL），
- * 本机用 scripts/remote-test.sh e2e 触发，结果与截图拷回 web/e2e-results。
+ * 用 scripts/test.sh e2e 运行，结果与截图在 web/e2e-results。
  */
 import { defineConfig, devices } from '@playwright/test'
 
