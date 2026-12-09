@@ -84,6 +84,9 @@ public actor BackupEngine {
         public var lastError: String?
         public var lastScan: ScanResult?
         public var finishedAt: Date?
+
+        /// 成员初始化默认是 internal，App 目标在另一个模块，需要显式公开
+        public init() {}
     }
 
     public private(set) var status = Status()
