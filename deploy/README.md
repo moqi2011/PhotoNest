@@ -86,9 +86,25 @@ docker compose exec api python manage.py createsuperuser
 
 然后在 `http://<LAN_IP>:9876` 配置 ddns-go，在路由器上把 `HTTPS_PORT`（默认 8443）转发到 N100。
 
-## 6. M0 验收
+## 6. 数据库备份与恢复
+
+`db-backup` 服务每 6 小时把数据库 `pg_dump` 到 NAS 的 `backups/db/`，保留 30 天（文档 05 第 3.1 节）。NFS 未挂载时拒绝备份，5 分钟后重试；7 小时内没有成功的备份时，`docker compose ps` 中显示为 `unhealthy`。
+
+```bash
+docker compose logs db-backup                                          # 备份记录
+docker compose run --rm --entrypoint /scripts/backup.sh db-backup once # 立即备份（升级前执行）
+./restore-db.sh --list                                                 # 列出备份
+./restore-db.sh latest                                                 # 从最近一次备份恢复（需输入 yes 确认）
+```
+
+恢复会停止应用、先把当前数据库另存为 `pre-restore-*.dump`、删除并重建数据库后导入备份，再启动全部服务。最近一次备份之后上传的照片，原文件仍在 NAS 上，由 iOS 的备份核对补回（文档 05 第 3.2 节）。
+
+**恢复演练**（每个版本发布前）：记下各用户的照片数 → `./restore-db.sh latest` → 确认能登录、照片数与备份时一致、缩略图正常显示。
+
+## 7. M0 验收
 
 - [ ] `https://photos.example.com:8443/api/v1/server/ping` 返回 `"status": "ok"`，`checks` 全部为 `true`
 - [ ] 从内网可以打开 `https://photos.example.com:8443/admin/` 并登录；从外网（手机关 Wi-Fi）访问返回 404
 - [ ] `umount /mnt/photonest` 后，ping 的 `checks.originals` 变为 `false`
 - [ ] 容器内 `vainfo` 输出正常
+- [ ] `db-backup` 为 `healthy`，NAS 的 `backups/db/` 下有备份文件；`umount` 后日志提示拒绝备份

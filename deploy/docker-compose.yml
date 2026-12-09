@@ -103,6 +103,38 @@ services:
       timeout: 5s
       retries: 5
 
+  # 数据库备份：每 6 小时 pg_dump 到 NAS 的 backups/db/，保留 30 天（文档 05 第 3.1 节）。
+  # 用与数据库相同的镜像，pg_dump 与服务器版本一致。恢复用 deploy/restore-db.sh。
+  #   升级前手动备份：docker compose run --rm --entrypoint /scripts/backup.sh db-backup once
+  db-backup:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    # NAS 把用户映射到 uid 1000（deploy/README.md 第 1 节）
+    user: "1000:1000"
+    entrypoint: ["/scripts/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: photonest
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PGDATABASE: photonest
+      BACKUP_DIR: /nas/backups/db
+      VOLUME_MARKER: /nas/originals/.photonest-volume
+    volumes:
+      - ./db-backup:/scripts:ro
+      # 只读挂载 originals，只用来检查 NAS 卷标记
+      - ${NFS_DIR:?}/originals:/nas/originals:ro
+      - ${NFS_DIR:?}/backups:/nas/backups
+    healthcheck:
+      # 7 小时内没有成功的备份时显示为 unhealthy（docker compose ps）
+      test: ["CMD", "/scripts/backup.sh", "check"]
+      interval: 5m
+      timeout: 10s
+      start_period: 10m
+      retries: 1
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped

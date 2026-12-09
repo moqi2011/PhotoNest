@@ -9,10 +9,11 @@ PhotoNest：家庭私有相册备份系统。Django + DRF 服务端、Vue 3 Web 
 测试统一在本机 Docker 中运行（与生产相同的 libvips/ExifTool/FFmpeg，数据库用 PostgreSQL），镜像从当前工作区构建：
 
 ```bash
-scripts/test.sh                        # 后端 ruff + ruff format --check + mypy + pytest，再跑 Web 检查
+scripts/test.sh                        # 后端 ruff + ruff format --check + mypy + pytest、备份脚本测试，再跑 Web 检查
 scripts/test.sh pytest tests/test_uploads.py -k resume   # 后端：只跑指定命令（替换默认 CMD）
 scripts/test.sh web                    # Web：check:api、vue-tsc、eslint、prettier、vitest、build
 scripts/test.sh web npx vitest run src/timeline/layout.spec.ts
+scripts/test.sh backup                 # 数据库备份与恢复脚本（deploy/db-backup/selftest.sh）
 scripts/test.sh e2e                    # Playwright 端到端（生产 Nginx 配置 + 生产配置 Django），结果在 web/e2e-results/
 scripts/test.sh e2e npx playwright test -g 时间线
 scripts/test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py   # 5 万条数据的性能测试，默认跳过
@@ -64,6 +65,7 @@ Vite + Vue 3 + TS + Pinia + TanStack Query + Naive UI + UnoCSS，TypeScript 锁�
 
 - 一个多阶段 `Dockerfile`：`base`（系统依赖）→ `test` / `runtime`，以及 `web-test`、`web-build`、`web`（Nginx）、`e2e`（Playwright，版本须与 `web/package.json` 一致）。
 - `docker-compose.test.yml`（后端/Web 检查）、`docker-compose.e2e.yml`（整套环境，`seed_demo` 走真实媒体处理生成演示照片）、`docker-compose.yml`（生产，N100）、`docker-compose.dev.yml`（本地开发的 PostgreSQL + Redis）。
+- 数据库备份是独立的 `db-backup` 服务（与数据库同版本的 PostgreSQL 镜像，不放进应用镜像：Debian 自带的 pg_dump 17 导出的文件恢复不到 PG16），脚本在 `deploy/db-backup/`，恢复用 `deploy/restore-db.sh`。
 - 部署步骤与 M0 验收清单在 `deploy/README.md`。CI（`.github/workflows/ci.yml`）跑同样的三套：backend、web、e2e。
 
 ## 约定

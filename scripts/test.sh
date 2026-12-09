@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 在本机 Docker 中跑测试：与生产相同的系统依赖（ExifTool、libvips、FFmpeg），数据库用 PostgreSQL。
 #
-#   scripts/test.sh                    # 后端（ruff + mypy + pytest）和 Web 前端的全部检查
+#   scripts/test.sh                    # 后端（ruff + mypy + pytest）、数据库备份脚本和 Web 前端的全部检查
 #   scripts/test.sh pytest -k upload   # 后端：只跑指定命令
 #   scripts/test.sh web                # Web 前端：npm run check
 #   scripts/test.sh web npm test       # Web 前端：只跑指定命令
+#   scripts/test.sh backup             # 数据库备份与恢复脚本（deploy/db-backup）
 #   scripts/test.sh e2e                # 端到端测试（Playwright），结果与截图在 web/e2e-results
 #   scripts/test.sh e2e npx playwright test -g 时间线
 #
@@ -52,7 +53,10 @@ run_e2e() {
 status=0
 if [ "$#" -eq 0 ]; then
   run_service deploy/docker-compose.test.yml test || status=$?
+  run_service deploy/docker-compose.test.yml backup-test || status=$?
   run_service deploy/docker-compose.test.yml web-test || status=$?
+elif [ "$1" = "backup" ]; then
+  run_service deploy/docker-compose.test.yml backup-test || status=$?
 elif [ "$1" = "web" ]; then
   shift
   run_service deploy/docker-compose.test.yml web-test "$@" || status=$?
