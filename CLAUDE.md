@@ -68,7 +68,7 @@ Vite + Vue 3 + TS + Pinia + TanStack Query + Naive UI + UnoCSS，TypeScript 锁�
 
 ### iOS（`ios/`）
 
-开发机没有 Mac：`ios/PhotoNestKit` 中不依赖 PhotoKit/UIKit 的代码在 Linux Docker（Swift 6.2，与 Xcode 26 一致）里编译测试；依赖 Apple 框架的部分由 GitHub Actions macOS 编译、模拟器测试，真机验证走 TestFlight（用户 iPhone 为 iOS 26，最低支持 iOS 17）。因此纯逻辑要放在可在 Linux 编译的 target 里，PhotoKit、后台 URLSession 等通过协议注入。分片上传走后台 URLSession 的"从文件上传"，不经过生成的客户端；切分规则 `ChunkPlan` 与服务端 `UploadFile.total_chunks` 一致。状态机唯一实现在 `BackupState.applying(_:)`。
+开发机没有 Mac：`ios/PhotoNestKit` 中不依赖 PhotoKit/UIKit 的代码在 Linux Docker（Swift 6.2，与 Xcode 26 一致）里编译测试；依赖 Apple 框架的部分由 GitHub Actions macOS 编译、模拟器测试，真机验证走 TestFlight（用户 iPhone 为 iOS 26，最低支持 iOS 17）。因此纯逻辑要放在可在 Linux 编译的 target 里，PhotoKit、后台 URLSession 等通过协议注入。分片上传走后台 URLSession 的"从文件上传"，不经过生成的客户端；切分规则 `ChunkPlan` 与服务端 `UploadFile.total_chunks` 一致。状态机唯一实现在 `BackupState.applying(_:)`。App 工程由 XcodeGen 从 `ios/App/project.yml` 生成（`.xcodeproj` 不提交），macOS 编译与模拟器测试在 `.github/workflows/ios.yml`（仅 `ios/`、`docs/api/` 改动时触发）；本机看不到 CI 日志时，公开仓库可不登录读 GitHub API 的任务状态与 annotations（xcbeautify 以 github-actions 格式输出错误）。
 
 ### 部署与测试环境（`deploy/`）
 
