@@ -13,7 +13,7 @@ import Testing
 ///     scripts/lan-server.sh up
 ///     PHOTONEST_LIVE_SERVER=http://<局域网地址>:8080 scripts/test.sh ios swift test --filter LiveServerTests
 ///
-/// 账号用 PHOTONEST_LIVE_USERNAME / PHOTONEST_LIVE_PASSWORD，默认与 lan-server.sh 相同。
+/// 账号用 PHOTONEST_LIVE_USERNAME / PHOTONEST_LIVE_PASSWORD，默认是 lan-server.sh 建的 livetest（测试数据不进 App 用的账号）。
 @Suite("真实服务器", .enabled(if: ProcessInfo.processInfo.environment["PHOTONEST_LIVE_SERVER"] != nil))
 struct LiveServerTests {
     let environment = ProcessInfo.processInfo.environment
@@ -24,7 +24,7 @@ struct LiveServerTests {
         let connection = ServerConnection(serverURL: server, credentials: nil, onCredentialsChange: { _ in })
         #expect(try await connection.ping().hasPrefix("ok"))
         try await connection.login(
-            username: environment["PHOTONEST_LIVE_USERNAME"] ?? "ios",
+            username: environment["PHOTONEST_LIVE_USERNAME"] ?? "livetest",
             password: environment["PHOTONEST_LIVE_PASSWORD"] ?? "photonest-dev",
             device: .init(name: "Linux 集成测试"))
 
@@ -58,6 +58,111 @@ struct LiveServerTests {
         // 刷新会轮换 Refresh Token，之后的请求仍然可用
         try await connection.refresh()
         #expect(try await connection.check(sha256ByKey: ["k": sha]) == ["k": .exists])
+    }
+}
+
+/// 立即用 URLSession 上传分片（代替后台会话），结果报告给 UploadCoordinator
+final class ImmediateScheduler: ChunkScheduler {
+    let coordinator = Locked<UploadCoordinator?>(nil)
+
+    func schedule(_ tag: ChunkTag, file: URL, url: URL, token: String) async {
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let coordinator = self.coordinator.value
+        // 不能在 schedule 里等待 chunkFinished（它在 coordinator 内部被调用），另起任务
+        Task {
+            do {
+                let (data, response) = try await URLSession.shared.upload(for: request, from: try Data(contentsOf: file))
+                await coordinator?.chunkFinished(
+                    tag, status: (response as? HTTPURLResponse)?.statusCode, error: nil,
+                    body: String(decoding: data, as: UTF8.self))
+            } catch {
+                await coordinator?.chunkFinished(tag, status: nil, error: error.localizedDescription)
+            }
+        }
+    }
+
+    func activeTags() async -> [ChunkTag] { [] }
+    func cancelAll() async {}
+}
+
+/// 内容是真实 SHA-256 的模拟相册
+final class RandomLibrary: PhotoLibrary {
+    let run = UUID().uuidString
+
+    func items() async throws -> [LibraryItem] {
+        [
+            LibraryItem(
+                localIdentifier: "photo-\(run)", mediaType: "photo", createdAt: Date(), modificationDate: nil,
+                isFavorite: true, subtypes: ["screenshot"]),
+            LibraryItem(
+                localIdentifier: "live-\(run)", mediaType: "live_photo", createdAt: Date(), modificationDate: nil,
+                subtypes: ["live"]),
+        ]
+    }
+
+    func cloudIdentifiers(for localIdentifiers: [String]) async -> [String: String] {
+        Dictionary(uniqueKeysWithValues: localIdentifiers.map { ($0, "cloud-\($0)") })
+    }
+
+    func export(_ localIdentifier: String, to directory: URL) async throws -> ExportedAsset {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        func file(_ name: String, _ role: String, _ bytes: Int) throws -> ExportedResource {
+            let data = Data("\(localIdentifier) \(role)\n".utf8) + Data(repeating: 9, count: bytes)
+            let url = directory.appendingPathComponent(name)
+            try data.write(to: url)
+            return ExportedResource(
+                role: role, url: url, size: Int64(data.count), sha256: sha256Hex(data), filename: name,
+                mimeType: role == "original" ? "image/heic" : "video/quicktime")
+        }
+        if localIdentifier.hasPrefix("live") {
+            return ExportedAsset(
+                mediaType: "live_photo",
+                resources: [try file("IMG_0001.HEIC", "original", 1000), try file("IMG_0001.MOV", "live_video", 9_000_000)])
+        }
+        return ExportedAsset(mediaType: "photo", resources: [try file("IMG_0002.PNG", "original", 2000)])
+    }
+}
+
+extension LiveServerTests {
+    @Test("备份引擎：两项（普通照片、Live Photo 视频两个分片）上传并提交；再跑一次全部按 L2 跳过")
+    func engineAgainstServer() async throws {
+        let server = try #require(URL(string: environment["PHOTONEST_LIVE_SERVER"] ?? ""))
+        let connection = ServerConnection(serverURL: server, credentials: nil, onCredentialsChange: { _ in })
+        try await connection.login(
+            username: environment["PHOTONEST_LIVE_USERNAME"] ?? "livetest",
+            password: environment["PHOTONEST_LIVE_PASSWORD"] ?? "photonest-dev",
+            device: .init(name: "Linux 集成测试"))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("live-\(UUID().uuidString)")
+        let store = try BackupStore(path: nil)
+        let log = EventLog(fileURL: directory.appendingPathComponent("log.txt"))
+        let scheduler = ImmediateScheduler()
+        let coordinator = UploadCoordinator(
+            chunkDirectory: directory.appendingPathComponent("chunks"),
+            book: UploadBook(fileURL: directory.appendingPathComponent("uploads.json")), store: store, log: log,
+            scheduler: scheduler, server: { connection })
+        scheduler.coordinator.value = coordinator
+        let library = RandomLibrary()
+        let engine = BackupEngine(
+            library: library, store: store, coordinator: coordinator,
+            exportDirectory: directory.appendingPathComponent("exports"), log: log, server: { connection })
+
+        await engine.start()
+        #expect(await engine.status.lastError == nil)
+        for _ in 0..<100 where try store.summary().done < 2 {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let summary = try store.summary()
+        let logText = await log.contents()
+        #expect(summary.done == 2, "日志：\(logText)")
+
+        // 删掉本地记录（相当于重装 App），再跑一次：服务端按云标识（L2）认出来，不再导出
+        try store.removeAll()
+        await engine.start()
+        #expect(try store.summary().done == 2)
+        #expect(try store.item("live-\(library.run)")?.serverAssetID != nil)
     }
 }
 

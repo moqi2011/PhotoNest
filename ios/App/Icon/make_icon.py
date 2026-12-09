@@ -61,6 +61,10 @@ def main():
     icon.alpha_composite(card(6, (135, 206, 235, 255), picture=True))
     icon.convert("RGB").save(OUT, optimize=True)  # App Store 要求图标不透明
     print(f"已生成 {OUT}")
+    # 登录页显示的 Logo（App 图标不能按名字在界面中引用）
+    logo = OUT.parent.parent / "Logo.imageset" / "Logo.png"
+    icon.convert("RGB").resize((512, 512), Image.LANCZOS).save(logo, optimize=True)
+    print(f"已生成 {logo}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # 局域网开发服务器：iPhone 上调试 App 时连接这台电脑（scripts/lan-server.sh）。
 # 与生产相同的镜像与 Nginx 配置、生产配置的 Django，数据保存在 Docker 卷里，重启不丢。
-# 只开放内网 HTTP（与生产的 LAN_HTTP_PORT 相同），iOS 用 JWT 认证；Web 端的 Cookie 只走 HTTPS，不能经此登录。
+# 内网 HTTP 给 iOS（JWT 认证，与生产的 LAN_HTTP_PORT 相同）；HTTPS（自签证书）给浏览器看 Web 端：
+# Web 的 Cookie 只走 HTTPS，浏览器会提示证书不受信任，选继续访问即可。
 #
 #   LAN_IP=192.168.1.10 docker compose -f deploy/docker-compose.lan.yml up -d --build
 
@@ -22,6 +23,7 @@ x-app: &app
     PHOTONEST_SERVER_ID: lan-dev
     PHOTONEST_ORIGINALS_VOLUME_ID: lan-dev
     DJANGO_ALLOWED_HOSTS: ${LAN_IP:?},127.0.0.1,localhost
+    DJANGO_CSRF_TRUSTED_ORIGINS: https://${LAN_IP:?}:${LAN_HTTPS_PORT:-8443}
     PHOTONEST_TRANSCODE_ENCODER: software
     API_WORKERS: "2"
   volumes:
@@ -44,7 +46,7 @@ services:
         && chown -R 1000:1000 /data
     depends_on: {}
 
-  # 迁移，并创建（或重置密码）App 登录用的账号；不生成演示照片
+  # 迁移，并创建（或重置密码）App 登录用的账号与集成测试（LiveServerTests）专用的 livetest 账号；不生成演示照片
   setup:
     <<: *app
     entrypoint: ["sh", "-c"]
@@ -52,6 +54,8 @@ services:
       - >-
         python manage.py migrate --noinput
         && python manage.py seed_demo --username ${LAN_USERNAME:-ios} --password ${LAN_PASSWORD:-photonest-dev}
+        --photos 0 --videos 0 --live 0
+        && python manage.py seed_demo --username livetest --password photonest-dev
         --photos 0 --videos 0 --live 0
     depends_on:
       data-init:
@@ -100,6 +104,7 @@ services:
     ports:
       # 只绑定在局域网地址上
       - "${LAN_IP:?}:${LAN_HTTP_PORT:-8080}:80"
+      - "${LAN_IP:?}:${LAN_HTTPS_PORT:-8443}:4443"
     environment:
       SERVER_NAME: ${LAN_IP:?}
       # 开发机的 Docker 一般开着用户态代理，手机的请求在 Nginx 看来来自 Docker 网关，
@@ -109,8 +114,9 @@ services:
       NGINX_ENVSUBST_FILTER: "^(SERVER_NAME|LAN_CIDR|SIGNED_URL_SECRET)$"
     volumes:
       - ./nginx/templates:/etc/nginx/templates:ro
-      # 模板中有 443 的 server，需要证书文件才能启动；开发环境用自签证书，不对外开放 443
+      # 开发环境用启动时生成的自签证书
       - ./e2e/10-self-signed-cert.sh:/docker-entrypoint.d/10-self-signed-cert.sh:ro
+      - ./lan/lan-https.conf:/etc/nginx/conf.d/lan-https.conf:ro
       - data:/data:ro
     depends_on:
       api:

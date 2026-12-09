@@ -40,13 +40,22 @@ public struct PendingUpload: Codable, Sendable, Equatable {
     public var doneChunks: [String: Set<Int>]
     public var startedAt: Date
     public var assetID: String?
+    /// 对应的相册资源（BackupStore 的记录）
+    public var localIdentifier: String?
+    /// 分片文件的总大小（控制临时文件占用）
+    public var bytes: Int64?
 
-    public init(id: String, label: String, totalChunks: [String: Int], startedAt: Date) {
+    public init(
+        id: String, label: String, totalChunks: [String: Int], startedAt: Date,
+        localIdentifier: String? = nil, bytes: Int64? = nil
+    ) {
         self.id = id
         self.label = label
         self.totalChunks = totalChunks
         self.doneChunks = totalChunks.mapValues { _ in [] }
         self.startedAt = startedAt
+        self.localIdentifier = localIdentifier
+        self.bytes = bytes
     }
 
     public var isReadyToComplete: Bool {

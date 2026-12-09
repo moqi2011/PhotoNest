@@ -97,6 +97,19 @@ public actor ServerConnection {
             onCredentialsChange: onCredentialsChange)
     }
 
+    /// 探测地址是否可达（内网/外网自动选择，A-3），可达时返回服务器状态
+    public static func probe(_ url: URL, timeout: TimeInterval = 3) async -> String? {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+        let connection = ServerConnection(
+            serverURL: url, transport: URLSessionTransport(configuration: .init(session: session)),
+            credentials: nil, onCredentialsChange: { _ in })
+        return try? await connection.ping()
+    }
+
     public var isLoggedIn: Bool { credentials != nil }
     public var deviceID: String? { credentials?.deviceID }
 
@@ -166,9 +179,20 @@ public actor ServerConnection {
     /// 按 SHA-256 查询服务器上是否已有（L3 去重），返回 key → 状态
     public func check(sha256ByKey: [String: String]) async throws -> [String: Components.Schemas.CheckResultStatusEnum] {
         let items = sha256ByKey.map { Components.Schemas.CheckItemRequest(key: $0.key, sha256: $0.value) }
+        return Dictionary(uniqueKeysWithValues: try await checkItems(items).map { ($0.key, $0.status) })
+    }
+
+    func checkItems(_ items: [Components.Schemas.CheckItemRequest]) async throws -> [Components.Schemas.CheckResult] {
         let output = try await authorized.uploadsCheckCreate(body: .json(.init(items: items)))
         guard case .ok(let ok) = output else { throw unexpected("查询去重", output) }
-        return Dictionary(uniqueKeysWithValues: try ok.body.json.results.map { ($0.key, $0.status) })
+        return try ok.body.json.results
+    }
+
+    /// 云端时间线的一页（从新到旧）
+    public func assets(cursor: String?, pageSize: Int = 200) async throws -> Components.Schemas.AssetPage {
+        let output = try await authorized.assetsList(query: .init(cursor: cursor, pageSize: pageSize))
+        guard case .ok(let ok) = output else { throw unexpected("读取云端照片", output) }
+        return try ok.body.json
     }
 
     /// 创建上传会话（已有相同内容的未完成会话时服务端返回原会话，用于续传）

@@ -15,6 +15,8 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-runtime", from: "1.8.0"),
         .package(url: "https://github.com/apple/swift-openapi-urlsession", from: "1.1.0"),
+        // 本地备份数据库（SQLite）。Linux 上需要 libsqlite3-dev
+        .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0"),
     ],
     targets: [
         // 纯逻辑：本地备份状态机、重试退避、分片调度
@@ -28,12 +30,13 @@ let package = Package(
             ],
             exclude: ["openapi-generator-config.yaml"]
         ),
-        // 备份流程中不依赖 PhotoKit 的部分：登录与 Token 刷新、进行中的上传会话
+        // 备份流程中不依赖 PhotoKit 的部分：登录与 Token 刷新、本地备份数据库、备份引擎、上传协调
         .target(
             name: "PhotoNestBackup",
             dependencies: [
                 "PhotoNestCore",
                 "PhotoNestAPI",
+                .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
                 .product(name: "OpenAPIURLSession", package: "swift-openapi-urlsession"),
             ]

@@ -8,9 +8,11 @@
 PhotoNestKit/        Swift Package：App 的业务代码
   PhotoNestCore      纯逻辑：本地备份状态机、重试退避、分片计划
   PhotoNestAPI       由 docs/api/openapi.yaml 生成的接口客户端（Generated/ 不要手改），以及时间格式等配置
-  PhotoNestBackup    登录与 Token 自动刷新（ServerConnection）、进行中的上传会话（UploadBook）
+  PhotoNestBackup    登录与 Token 自动刷新（ServerConnection）、本地数据库（BackupStore，GRDB）、
+                     备份引擎（BackupEngine）、上传协调（UploadCoordinator）；PhotoKit/服务端/后台会话用协议注入
 App/project.yml      App 工程定义（XcodeGen），PhotoNest.xcodeproj 由它生成、不提交
-App/Sources/         App 本身（SwiftUI）
+App/Sources/         App 本身（SwiftUI）：登录、备份/云端/设置三个标签页；PhotoKitLibrary、BackgroundUploader
+                     是引擎协议的 Apple 实现，AppServices 把它们组装起来（后台唤醒时也用）
 Tools/               开发工具（swift-openapi-generator），不是 App 的依赖
 check-linux.sh       Linux 上的检查，在 Docker 中运行
 ci/                  CI 用的脚本：选择模拟器、归档并上传 TestFlight
@@ -50,21 +52,19 @@ scripts/lan-server.sh down      # 停止；reset 删除全部数据
 PHOTONEST_LIVE_SERVER=http://<局域网 IP>:8080 scripts/test.sh ios swift test --filter LiveServerTests
 ```
 
-只开放 HTTP（与生产的内网地址一样，iOS 用 JWT）；Web 端的 Cookie 只走 HTTPS，不能经此登录，上传结果看
-`scripts/lan-server.sh logs` 与 App 的诊断日志。
+App 用 HTTP 地址（与生产的内网地址一样，iOS 用 JWT）。上传的照片在浏览器里看：`https://<局域网 IP>:8443`，
+用同一账号登录（Web 的 Cookie 只走 HTTPS；自签证书，浏览器提示不安全时选继续访问。用 IP 访问时浏览器不发 SNI，
+所以这个端口由 `deploy/lan/lan-https.conf` 单独提供，不经过生产模板中拒绝未知域名的 server）。
 
-目前 App 首页是技术验证页面（开发计划 3.3 节）。在 Mac 上用 Xcode 装到 iPhone 后：
+真机验证（开发计划 3.3 节），在 Mac 上用 Xcode 装到 iPhone 后：
 
-1. **服务器**：填 `lan-server.sh` 打印的地址，点"检查连接"（第一次会询问本地网络权限，选允许），再登录。
-2. **PhotoKit 导出**：请求相册权限（选"允许完全访问"），导出最近若干项。记录：HEIC、Live Photo 是否都导出了
-   原始资源与配对视频；开了 iCloud"优化存储"的照片是否标为 iCloud、下载耗时；大视频的导出与哈希耗时、内存。
-3. **后台上传**：先"只导出视频"选几个大视频（分片 8 MiB，能看到进度），点上传，然后分别试：
-   - 切到后台 / 锁屏几分钟后回来：进度是否在继续，日志里分片完成的时间是否在后台期间；
-   - 在多任务中划掉 App：系统应在分片完成后在后台重新启动 App（日志出现"App 启动（后台）"
-     "系统唤醒：后台会话…"），并提交上传。注意：**从多任务划掉 App 时系统会取消该 App 的后台任务**，
-     这是 iOS 的规定，此时应看到分片失败的日志，重开 App 后要能续传，这一点也要记录；
-   - 等 15 分钟以上（Access Token 过期）后再完成的分片：日志里应看到 401 后刷新 Token 重传。
-4. 在"诊断日志"里点分享，把日志发到电脑上，作为结论的依据。
+1. **登录**：内网地址填 `lan-server.sh` 打印的地址（第一次会询问本地网络权限，选允许）。
+2. **相册与导出**：允许访问所有照片后自动开始备份。在"设置 › 诊断日志"中看每个文件的导出耗时、是否从 iCloud 下载。
+3. **后台上传**：备份大视频时（分片 8 MiB）分别试：
+   - 切到后台 / 锁屏几分钟后回来：已交给系统的分片是否在后台完成（日志中的时间）；
+   - 在多任务中划掉 App：**iOS 会取消该 App 的后台任务**，重开 App 后应看到分片失败后重传、续传完成；
+   - 15 分钟以上（Access Token 过期）后才完成的分片：日志里应看到 401 后刷新 Token 重传。
+4. "设置 › 诊断日志"右上角可分享日志，作为结论的依据。
 
 ## TestFlight
 

@@ -127,6 +127,9 @@ CMD ["npx", "playwright", "test"]
 
 FROM swift:6.2-noble AS ios-test
 
+# GRDB（本地备份数据库）在 Linux 上链接系统的 SQLite
+RUN apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev && rm -rf /var/lib/apt/lists/*
+
 # 接口代码生成工具（swift-openapi-generator），单独一层缓存
 WORKDIR /app/ios/Tools
 COPY ios/Tools/Package.swift ios/Tools/Package.resolved ./

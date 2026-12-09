@@ -1,0 +1,417 @@
+import Foundation
+import PhotoNestAPI
+import PhotoNestCore
+import Testing
+
+@testable import PhotoNestBackup
+
+// MARK: - 模拟实现
+
+final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: Value
+    init(_ value: Value) { _value = value }
+    var value: Value {
+        get { lock.withLock { _value } }
+        set { lock.withLock { _value = newValue } }
+    }
+    func update<R>(_ body: (inout Value) -> R) -> R { lock.withLock { body(&_value) } }
+}
+
+/// 模拟相册：每项的原始文件内容是固定字节，Live Photo 另有配对视频
+final class FakeLibrary: PhotoLibrary {
+    struct Entry {
+        var item: LibraryItem
+        var cloud: String?
+        var content: Data
+        var liveVideo: Data?
+        var failure: String?
+    }
+
+    let entries = Locked<[Entry]>([])
+    let exports = Locked<[String]>([])
+
+    func add(_ id: String, cloud: String? = nil, bytes: Int = 10, live: Bool = false, created: TimeInterval = 0) {
+        let item = LibraryItem(
+            localIdentifier: id, mediaType: live ? "live_photo" : "photo",
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000 + created), modificationDate: nil,
+            subtypes: live ? ["live"] : [])
+        entries.update {
+            $0.append(
+                Entry(
+                    item: item, cloud: cloud, content: Data(repeating: UInt8(ascii: "a"), count: bytes),
+                    liveVideo: live ? Data(repeating: 1, count: 6) : nil))
+        }
+    }
+
+    func items() async throws -> [LibraryItem] { entries.value.map(\.item) }
+
+    func cloudIdentifiers(for localIdentifiers: [String]) async -> [String: String] {
+        var result: [String: String] = [:]
+        for entry in entries.value where localIdentifiers.contains(entry.item.localIdentifier) {
+            result[entry.item.localIdentifier] = entry.cloud
+        }
+        return result
+    }
+
+    func export(_ localIdentifier: String, to directory: URL) async throws -> ExportedAsset {
+        exports.update { $0.append(localIdentifier) }
+        let entry = try #require(entries.value.first { $0.item.localIdentifier == localIdentifier })
+        if let failure = entry.failure { throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: failure]) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var resources: [ExportedResource] = []
+        let original = directory.appendingPathComponent("\(localIdentifier).HEIC")
+        try entry.content.write(to: original)
+        resources.append(
+            ExportedResource(
+                role: "original", url: original, size: Int64(entry.content.count), sha256: "sha-\(localIdentifier)",
+                filename: "\(localIdentifier).HEIC", mimeType: "image/heic"))
+        if let video = entry.liveVideo {
+            let url = directory.appendingPathComponent("\(localIdentifier).MOV")
+            try video.write(to: url)
+            resources.append(
+                ExportedResource(
+                    role: "live_video", url: url, size: Int64(video.count), sha256: "sha-\(localIdentifier)-mov",
+                    filename: "\(localIdentifier).MOV", mimeType: "video/quicktime"))
+        }
+        return ExportedAsset(mediaType: entry.item.mediaType, resources: resources)
+    }
+}
+
+/// 模拟服务端：按云标识或哈希判断是否已有，分片大小 4 字节
+final class FakeServer: BackupServer {
+    let cloudOnServer = Locked<Set<String>>([])
+    let shaOnServer = Locked<Set<String>>([])
+    let deletedSha = Locked<Set<String>>([])
+    let created = Locked<[Components.Schemas.UploadCreateRequest]>([])
+    let completed = Locked<[String]>([])
+    let refreshes = Locked(0)
+    let checks = Locked<[[CheckQuery]]>([])
+
+    func check(_ queries: [CheckQuery]) async throws -> [String: CheckOutcome] {
+        checks.update { $0.append(queries) }
+        var result: [String: CheckOutcome] = [:]
+        for query in queries {
+            if let cloud = query.cloudIdentifier, cloudOnServer.value.contains(cloud) {
+                result[query.key] = .exists(assetID: "asset-\(cloud)")
+            } else if let sha = query.sha256, deletedSha.value.contains(sha) {
+                result[query.key] = .deleted
+            } else if let sha = query.sha256, shaOnServer.value.contains(sha) {
+                result[query.key] = .exists(assetID: "asset-\(sha)")
+            } else {
+                result[query.key] = .missing
+            }
+        }
+        return result
+    }
+
+    func createUpload(_ request: Components.Schemas.UploadCreateRequest) async throws -> Components.Schemas.UploadSession {
+        let index = created.update { requests in
+            requests.append(request)
+            return requests.count
+        }
+        return .init(
+            id: "upload-\(index)", status: "pending", chunkSize: 4, expiresAt: Date(), assetId: nil,
+            files: request.files.map {
+                .init(role: $0.role.rawValue, totalChunks: Int(($0.size + 3) / 4), receivedChunks: [])
+            })
+    }
+
+    func complete(uploadID: String) async throws -> String {
+        completed.update { $0.append(uploadID) }
+        return "asset-\(uploadID)"
+    }
+
+    func accessToken(minValidity: TimeInterval) async throws -> String { "token-\(refreshes.value)" }
+
+    func refresh() async throws -> Credentials {
+        refreshes.update { $0 += 1 }
+        return Credentials(access: "a", refresh: "r", deviceID: "d")
+    }
+
+    func chunkURL(uploadID: String, role: String, index: Int) -> URL {
+        URL(string: "http://server/api/v1/uploads/\(uploadID)/files/\(role)/chunks/\(index)")!
+    }
+}
+
+/// 模拟后台会话：只记录排队的分片，由测试决定它们何时、以什么结果结束
+final class FakeScheduler: ChunkScheduler {
+    struct Scheduled { var tag: ChunkTag; var file: URL; var token: String }
+    let scheduled = Locked<[Scheduled]>([])
+
+    func schedule(_ tag: ChunkTag, file: URL, url: URL, token: String) async {
+        scheduled.update { $0.append(Scheduled(tag: tag, file: file, token: token)) }
+    }
+
+    func activeTags() async -> [ChunkTag] { scheduled.value.map(\.tag) }
+    func cancelAll() async { scheduled.value = [] }
+
+    /// 取出所有排队的分片
+    func drain() -> [Scheduled] {
+        scheduled.update { chunks in
+            let all = chunks
+            chunks = []
+            return all
+        }
+    }
+}
+
+struct Harness {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("BackupEngineTests-\(UUID().uuidString)")
+    let library = FakeLibrary()
+    let server = FakeServer()
+    let scheduler = FakeScheduler()
+    let store: BackupStore
+    let coordinator: UploadCoordinator
+    let engine: BackupEngine
+    let now = Locked(Date(timeIntervalSince1970: 1_800_000_000))
+    let pause = Locked<String?>(nil)
+
+    init(maxAttempts: Int = 3) throws {
+        store = try BackupStore(path: nil)
+        let log = EventLog(fileURL: directory.appendingPathComponent("log.txt"))
+        let server = self.server
+        let now = self.now
+        let pause = self.pause
+        coordinator = UploadCoordinator(
+            chunkDirectory: directory.appendingPathComponent("chunks"),
+            book: UploadBook(fileURL: directory.appendingPathComponent("uploads.json")), store: store, log: log,
+            scheduler: scheduler, maxAttempts: maxAttempts, clock: { now.value }, server: { server })
+        engine = BackupEngine(
+            library: library, store: store, coordinator: coordinator,
+            exportDirectory: directory.appendingPathComponent("exports"), log: log, clock: { now.value },
+            pauseReason: { pause.value }, server: { server })
+    }
+
+    /// 让所有排队的分片以同一个结果结束
+    func finishChunks(status: Int? = 204, error: String? = nil) async {
+        for chunk in scheduler.drain() {
+            await coordinator.chunkFinished(chunk.tag, status: status, error: error)
+        }
+    }
+
+    func state(_ id: String) throws -> BackupState? { try store.item(id)?.state }
+
+    func files(in name: String) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent(name).path)) ?? []
+    }
+}
+
+// MARK: - 测试
+
+@Suite("备份引擎")
+struct BackupEngineTests {
+    @Test("L2 云标识、L3 哈希命中的不上传；其余上传，分片全部完成后提交并记为 done")
+    func dedupeAndUpload() async throws {
+        let h = try Harness()
+        h.library.add("cloud-hit", cloud: "C1", created: 3)
+        h.library.add("hash-hit", created: 2)
+        h.library.add("new", bytes: 10, created: 1)
+        h.server.cloudOnServer.value = ["C1"]
+        h.server.shaOnServer.value = ["sha-hash-hit"]
+
+        await h.engine.start()
+
+        #expect(try h.state("cloud-hit") == .done)
+        #expect(try h.store.item("cloud-hit")?.serverAssetID == "asset-C1")
+        // 云标识命中的不导出
+        #expect(h.library.exports.value == ["hash-hit", "new"])
+        #expect(try h.state("hash-hit") == .done)
+        #expect(try h.state("new") == .uploading)
+        // 10 字节、每片 4 字节 → 3 片；导出的原始文件切完就删除
+        #expect(h.scheduler.scheduled.value.map(\.tag.index) == [0, 1, 2])
+        #expect(h.files(in: "chunks").count == 3)
+        #expect(h.files(in: "exports").isEmpty)
+        let request = try #require(h.server.created.value.first)
+        #expect(request.meta?.localIdentifier == "new")
+        #expect(request.files.map(\.sha256) == ["sha-new"])
+
+        await h.finishChunks()
+
+        #expect(h.server.completed.value == ["upload-1"])
+        let item = try #require(try h.store.item("new"))
+        #expect(item.state == .done)
+        #expect(item.serverAssetID == "asset-upload-1")
+        #expect(item.title == "new.HEIC")
+        #expect(item.size == 10)
+        #expect(h.files(in: "chunks").isEmpty)
+        #expect(await h.coordinator.activeUploads().isEmpty)
+        let summary = try h.store.summary()
+        #expect(summary.done == 3 && summary.total == 3 && summary.fraction == 1)
+    }
+
+    @Test("Live Photo 两个文件一起上传，都到齐才提交")
+    func livePhoto() async throws {
+        let h = try Harness()
+        h.library.add("live", bytes: 4, live: true)
+
+        await h.engine.start()
+
+        let request = try #require(h.server.created.value.first)
+        #expect(request._type == .livePhoto)
+        #expect(request.files.map(\.role) == [.original, .liveVideo])
+        #expect(request.meta?.subtypes == [.live])
+        let chunks = h.scheduler.drain()
+        #expect(chunks.map(\.tag.role) == ["original", "live_video", "live_video"])
+
+        await h.coordinator.chunkFinished(chunks[0].tag, status: 204, error: nil)
+        await h.coordinator.chunkFinished(chunks[1].tag, status: 204, error: nil)
+        #expect(h.server.completed.value.isEmpty)
+        await h.coordinator.chunkFinished(chunks[2].tag, status: 204, error: nil)
+        #expect(try h.state("live") == .done)
+    }
+
+    @Test("服务端已彻底删除的不再上传")
+    func deletedOnServer() async throws {
+        let h = try Harness()
+        h.library.add("gone")
+        h.server.deletedSha.value = ["sha-gone"]
+
+        await h.engine.start()
+
+        #expect(try h.state("gone") == .skipped)
+        #expect(h.server.created.value.isEmpty)
+    }
+
+    @Test("导出失败的记为 failed，到重试时间后再处理")
+    func exportFailureRetries() async throws {
+        let h = try Harness()
+        h.library.add("icloud")
+        h.library.entries.update { $0[0].failure = "iCloud 下载失败" }
+
+        await h.engine.start()
+
+        let failed = try #require(try h.store.item("icloud"))
+        #expect(failed.state == .failed)
+        #expect(failed.lastError?.contains("iCloud 下载失败") == true)
+        #expect(try h.store.due(limit: 10, now: h.now.value).isEmpty)
+
+        // 退避时间（30 秒内）过后自动重试
+        h.library.entries.update { $0[0].failure = nil }
+        h.now.update { $0 += 60 }
+        await h.engine.start()
+        #expect(try h.state("icloud") == .uploading)
+    }
+
+    @Test("分片 401 时刷新 Token 后重传")
+    func unauthorizedChunkRefreshes() async throws {
+        let h = try Harness()
+        h.library.add("a", bytes: 4)
+        await h.engine.start()
+
+        await h.finishChunks(status: 401)
+
+        #expect(h.server.refreshes.value == 1)
+        let retry = try #require(h.scheduler.scheduled.value.first)
+        #expect(retry.tag.attempt == 2)
+        #expect(retry.token == "token-1")
+        await h.finishChunks()
+        #expect(try h.state("a") == .done)
+    }
+
+    @Test("分片多次失败后放弃：记为 failed，分片文件删除")
+    func chunkGivesUp() async throws {
+        let h = try Harness(maxAttempts: 2)
+        h.library.add("a", bytes: 4)
+        await h.engine.start()
+
+        await h.finishChunks(error: "网络连接已中断")
+        await h.finishChunks(error: "网络连接已中断")
+
+        let item = try #require(try h.store.item("a"))
+        #expect(item.state == .failed)
+        #expect(item.lastError?.contains("网络连接已中断") == true)
+        #expect(item.uploadID == nil)
+        #expect(h.files(in: "chunks").isEmpty)
+        #expect(await h.coordinator.activeUploads().isEmpty)
+    }
+
+    @Test("同时上传的数量有上限：前面的传完才导出下一个")
+    func limitsConcurrentUploads() async throws {
+        var limits = BackupLimits()
+        limits.maxUploads = 1
+        let h = try Harness()
+        let engine = BackupEngine(
+            library: h.library, store: h.store, coordinator: h.coordinator,
+            exportDirectory: h.directory.appendingPathComponent("exports"),
+            log: EventLog(fileURL: h.directory.appendingPathComponent("log2.txt")), limits: limits,
+            clock: { Date(timeIntervalSince1970: 1_800_000_000) }, server: { h.server })
+        h.library.add("first", bytes: 4, created: 2)
+        h.library.add("second", bytes: 4, created: 1)
+
+        let run = Task { await engine.start() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(h.library.exports.value == ["first"])
+
+        await h.finishChunks()
+        await run.value
+        #expect(h.library.exports.value == ["first", "second"])
+    }
+
+    @Test("重新扫描：编辑过的重新备份，相册中删除的移除记录（服务端保留）")
+    func rescan() async throws {
+        let h = try Harness()
+        h.library.add("kept", cloud: "C1")
+        h.library.add("edited", cloud: "C2")
+        h.library.add("removed", cloud: "C3")
+        h.server.cloudOnServer.value = ["C1", "C2", "C3"]
+        await h.engine.start()
+        #expect(try h.store.summary().done == 3)
+
+        h.library.entries.update {
+            $0.removeAll { $0.item.localIdentifier == "removed" }
+            $0[1].item.modificationDate = Date(timeIntervalSince1970: 1_800_000_100)
+        }
+        // 编辑后云标识不变，服务端按 L2 仍认为已有：编辑后的版本留到 B-11
+        let result = try h.store.applyScan(try await h.library.items(), now: h.now.value)
+
+        #expect(result == ScanResult(added: 0, modified: 1, removed: 1))
+        #expect(try h.state("edited") == .pending)
+        #expect(try h.state("kept") == .done)
+        #expect(try h.store.item("removed") == nil)
+    }
+
+    @Test("重启后：上传会话还在的继续，不在的记为失败，查询中的回到 pending")
+    func recoversAfterRestart() async throws {
+        let h = try Harness()
+        h.library.add("a", bytes: 4)
+        h.library.add("b", bytes: 4)
+        try h.store.applyScan(try await h.library.items(), now: h.now.value)
+        let now = h.now.value
+        try h.store.apply(.startCheck, to: "a", now: now)
+        try h.store.apply(.startCheck, to: "b", now: now)
+        try h.store.apply(.serverMissing, to: "b", now: now)
+        try h.store.apply(.exported, to: "b", now: now) { $0.uploadID = "lost" }
+
+        try h.store.recoverInterrupted(activeUploadIDs: [], now: now)
+
+        #expect(try h.state("a") == .pending)
+        #expect(try h.state("b") == .failed)
+        #expect(try h.store.item("b")?.lastError == "上传中断")
+    }
+
+    @Test("暂停条件成立时不处理")
+    func pauses() async throws {
+        let h = try Harness()
+        h.library.add("a")
+        h.pause.value = "仅在 Wi-Fi 下备份"
+
+        await h.engine.start()
+
+        #expect(await h.engine.status.phase == .paused("仅在 Wi-Fi 下备份"))
+        #expect(try h.state("a") == .pending)
+        #expect(h.library.exports.value.isEmpty)
+    }
+
+    @Test("手动重试所有失败项")
+    func retryAll() async throws {
+        let h = try Harness()
+        h.library.add("a")
+        h.library.entries.update { $0[0].failure = "x" }
+        await h.engine.start()
+
+        #expect(try h.store.retryAllFailed(now: h.now.value) == 1)
+        #expect(try h.state("a") == .pending)
+        #expect(try h.store.item("a")?.lastError == nil)
+    }
+}

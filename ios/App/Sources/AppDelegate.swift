@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) {
         Self.backgroundCompletion = completionHandler
         let services = AppServices.shared
-        Task { await services.log.write("系统唤醒：后台会话 \(identifier) 有事件") }
+        Task { await services.log.write("系统唤醒：后台上传有结果") }
         services.uploader.activate()
     }
 }
