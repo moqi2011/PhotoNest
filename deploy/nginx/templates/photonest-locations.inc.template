@@ -81,10 +81,24 @@ location /_protected/originals/ {
 
 # ---- Web 前端 ---------------------------------------------------------------
 
+# 每次部署都替换整个镜像，旧版本带哈希的文件随之消失：index.html 必须每次向服务器确认，
+# 否则浏览器缓存的旧 index.html 会引用已不存在的 /assets/ 文件而白屏。
+# 带哈希的 /assets/ 文件内容不会变，可以长期缓存。
+
 location / {
     root /usr/share/nginx/html;
     try_files $uri /index.html;
 
     include /etc/nginx/conf.d/security-headers.inc;
     add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" always;
+    add_header Cache-Control "no-cache" always;
+}
+
+location /assets/ {
+    root /usr/share/nginx/html;
+    # 不存在的文件返回 404，不回退到 index.html（否则旧页面加载脚本时拿到 HTML）
+    try_files $uri =404;
+
+    include /etc/nginx/conf.d/security-headers.inc;
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
 }

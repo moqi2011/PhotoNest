@@ -95,7 +95,7 @@ COPY --chown=node:node web ./
 CMD ["npm", "run", "check"]
 
 # ---------------------------------------------------------------------------
-# Web 前端构建产物，以及托管它的 Nginx（端到端测试用；生产目前挂载 WEB_DIST_DIR）
+# Web 前端构建产物，以及托管它的 Nginx（生产与端到端测试共用）
 
 FROM node:22-slim AS web-build
 

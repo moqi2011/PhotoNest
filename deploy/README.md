@@ -76,7 +76,7 @@ export Ali_Key=... Ali_Secret=...
 ## 5. 启动
 
 ```bash
-sudo mkdir -p /srv/photonest/{derived,uploads,postgres,redis,ddns-go,certs,web-dist}
+sudo mkdir -p /srv/photonest/{derived,uploads,postgres,redis,ddns-go,certs}
 sudo chown 1000:1000 /srv/photonest/{derived,uploads}
 
 cp .env.example .env    # 填写全部空值

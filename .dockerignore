@@ -15,5 +15,4 @@ web/dist
 web/e2e-results
 ios/
 deploy/.env
-deploy/web-dist
 .env

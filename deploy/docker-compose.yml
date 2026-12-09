@@ -27,7 +27,12 @@ x-app: &app
 
 services:
   nginx:
-    image: nginx:stable
+    # 前端构建产物打包在镜像里（Dockerfile 的 web 阶段），随 docker compose up --build 一起更新
+    image: photonest/web:${VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
     restart: unless-stopped
     ports:
       # 对公网只开放这一个端口（路由器转发到这里）
@@ -43,7 +48,6 @@ services:
       - ./nginx/templates:/etc/nginx/templates:ro
       - ${CERT_DIR:?}:/etc/nginx/certs:ro
       - static:/srv/static:ro
-      - ${WEB_DIST_DIR:-./web-dist}:/usr/share/nginx/html:ro
       - ${SSD_DIR:?}/derived:/data/derived:ro
       - ${NFS_DIR:?}/originals:/data/originals:ro
     depends_on:
