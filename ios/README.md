@@ -7,7 +7,8 @@
 ```
 PhotoNestKit/        Swift Package：App 的业务代码
   PhotoNestCore      纯逻辑：本地备份状态机、重试退避、分片计划
-  PhotoNestAPI       由 docs/api/openapi.yaml 生成的接口客户端（Generated/ 不要手改）
+  PhotoNestAPI       由 docs/api/openapi.yaml 生成的接口客户端（Generated/ 不要手改），以及时间格式等配置
+  PhotoNestBackup    登录与 Token 自动刷新（ServerConnection）、进行中的上传会话（UploadBook）
 App/project.yml      App 工程定义（XcodeGen），PhotoNest.xcodeproj 由它生成、不提交
 App/Sources/         App 本身（SwiftUI）
 Tools/               开发工具（swift-openapi-generator），不是 App 的依赖
@@ -18,8 +19,8 @@ App/Icon/            App 图标的生成脚本（make_icon.py）
 
 ## 开发方式
 
-没有 Mac 也能开发：不依赖 PhotoKit/UIKit 的代码在 Linux 的 Docker 中编译和测试（Swift 6.2，与 Xcode 26 一致）；
-依赖 Apple 框架的部分由 GitHub Actions 的 macOS 环境编译、在模拟器上测试，真机验证通过 TestFlight。
+开发机不需要 Mac：不依赖 PhotoKit/UIKit 的代码在 Linux 的 Docker 中编译和测试（Swift 6.2，与 Xcode 26 一致）；
+依赖 Apple 框架的部分由 GitHub Actions 的 macOS 环境编译、在模拟器上测试；真机验证在 Mac 上用 Xcode 装到 iPhone，或通过 TestFlight。
 
 ```bash
 scripts/test.sh ios                          # 接口代码与 OpenAPI 一致、编译、全部单元测试
@@ -33,6 +34,37 @@ scripts/gen-ios-api.sh                       # 后端接口改动、运行 scrip
 - 权限说明、后台模式、BGTask 标识在 `App/project.yml` 中（文档 02 第 3.1 节）。
 - 测试用 Swift Testing（`import Testing`）。PhotoKit、网络等用协议抽象，测试中注入模拟实现（开发计划 M1b）。
 - 分片上传要走后台 URLSession 的"从文件上传"，不经过生成的客户端；分片的切分规则在 `ChunkPlan` 中，与服务端一致。
+- 生成的客户端要用 `Configuration.photoNest`：服务端的时间带微秒，默认配置解析不了。
+- 改了上传协议或认证时，用真实服务器跑一遍 `LiveServerTests`（见下一节），单元测试的模拟响应发现不了接口文档与实现不一致。
+
+## 局域网开发服务器与真机验证
+
+iPhone 连这台开发机上的服务器（与生产相同的镜像与 Nginx 配置，数据存在 Docker 卷里）：
+
+```bash
+scripts/lan-server.sh up        # 打印服务器地址（http://<局域网 IP>:8080）与账号（默认 ios / photonest-dev）
+scripts/lan-server.sh logs      # 看 api、worker、nginx 的日志
+scripts/lan-server.sh down      # 停止；reset 删除全部数据
+
+# 不用手机，先在 Linux 上把上传协议跑一遍
+PHOTONEST_LIVE_SERVER=http://<局域网 IP>:8080 scripts/test.sh ios swift test --filter LiveServerTests
+```
+
+只开放 HTTP（与生产的内网地址一样，iOS 用 JWT）；Web 端的 Cookie 只走 HTTPS，不能经此登录，上传结果看
+`scripts/lan-server.sh logs` 与 App 的诊断日志。
+
+目前 App 首页是技术验证页面（开发计划 3.3 节）。在 Mac 上用 Xcode 装到 iPhone 后：
+
+1. **服务器**：填 `lan-server.sh` 打印的地址，点"检查连接"（第一次会询问本地网络权限，选允许），再登录。
+2. **PhotoKit 导出**：请求相册权限（选"允许完全访问"），导出最近若干项。记录：HEIC、Live Photo 是否都导出了
+   原始资源与配对视频；开了 iCloud"优化存储"的照片是否标为 iCloud、下载耗时；大视频的导出与哈希耗时、内存。
+3. **后台上传**：先"只导出视频"选几个大视频（分片 8 MiB，能看到进度），点上传，然后分别试：
+   - 切到后台 / 锁屏几分钟后回来：进度是否在继续，日志里分片完成的时间是否在后台期间；
+   - 在多任务中划掉 App：系统应在分片完成后在后台重新启动 App（日志出现"App 启动（后台）"
+     "系统唤醒：后台会话…"），并提交上传。注意：**从多任务划掉 App 时系统会取消该 App 的后台任务**，
+     这是 iOS 的规定，此时应看到分片失败的日志，重开 App 后要能续传，这一点也要记录；
+   - 等 15 分钟以上（Access Token 过期）后再完成的分片：日志里应看到 401 后刷新 Token 重传。
+4. 在"诊断日志"里点分享，把日志发到电脑上，作为结论的依据。
 
 ## TestFlight
 

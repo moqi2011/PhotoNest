@@ -1,0 +1,232 @@
+import Foundation
+import HTTPTypes
+import OpenAPIRuntime
+import OpenAPIURLSession
+import PhotoNestAPI
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+/// 登录后得到的凭据（文档 03 第 2.2 节）。Access Token 15 分钟有效，Refresh Token 每次刷新都会轮换。
+public struct Credentials: Codable, Sendable, Equatable {
+    public var access: String
+    public var refresh: String
+    public var deviceID: String
+
+    public init(access: String, refresh: String, deviceID: String) {
+        self.access = access
+        self.refresh = refresh
+        self.deviceID = deviceID
+    }
+
+    /// Access Token 的过期时间（JWT 的 `exp`），解析不了时返回 nil
+    public var accessExpiresAt: Date? { JWT.expiry(of: access) }
+}
+
+enum JWT {
+    static func expiry(of token: String) -> Date? {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var base64 = parts[1].replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+        guard let data = Data(base64Encoded: base64),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let exp = object["exp"] as? NSNumber
+        else { return nil }
+        return Date(timeIntervalSince1970: exp.doubleValue)
+    }
+}
+
+public enum ConnectionError: Error, LocalizedError, Equatable {
+    case notLoggedIn
+    /// 服务端返回了意料之外的状态码；`detail` 是生成的客户端对响应的描述
+    case unexpected(operation: String, detail: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notLoggedIn: "还没有登录"
+        case .unexpected(let operation, let detail): "\(operation) 失败：\(detail)"
+        }
+    }
+}
+
+/// 与一台服务器的连接：登录、自动刷新 Token，以及备份要用的几个接口。
+///
+/// 分片本身不经过这里：分片走后台 URLSession 的"从文件上传"（见 App 的 BackgroundUploader），
+/// 需要 Token 时调用 `accessToken()`。
+public actor ServerConnection {
+    public nonisolated let serverURL: URL
+    private let anonymous: Client
+    private let authorized: Client
+    private var credentials: Credentials?
+    private var refreshing: Task<Credentials, any Error>?
+    private let onCredentialsChange: @Sendable (Credentials?) -> Void
+    private let clock: @Sendable () -> Date
+
+    /// - Parameters:
+    ///   - onCredentialsChange: 凭据变化（登录、刷新轮换、失效）时调用，由调用方保存
+    public init(
+        serverURL: URL,
+        transport: any ClientTransport,
+        credentials: Credentials?,
+        clock: @escaping @Sendable () -> Date = Date.init,
+        onCredentialsChange: @escaping @Sendable (Credentials?) -> Void
+    ) {
+        self.serverURL = serverURL
+        self.credentials = credentials
+        self.clock = clock
+        self.onCredentialsChange = onCredentialsChange
+        anonymous = Client(serverURL: serverURL, configuration: .photoNest, transport: transport)
+        // 中间件要回调本 actor 取 Token；初始化完成前不能传出 self，先给它一个空引用再填上
+        let reference = ConnectionReference()
+        authorized = Client(
+            serverURL: serverURL, configuration: .photoNest, transport: transport,
+            middlewares: [BearerMiddleware(reference: reference)])
+        reference.connection = self
+    }
+
+    /// 用系统 URLSession 连接真实服务器
+    public init(
+        serverURL: URL, credentials: Credentials?,
+        onCredentialsChange: @escaping @Sendable (Credentials?) -> Void
+    ) {
+        self.init(
+            serverURL: serverURL, transport: URLSessionTransport(), credentials: credentials,
+            onCredentialsChange: onCredentialsChange)
+    }
+
+    public var isLoggedIn: Bool { credentials != nil }
+    public var deviceID: String? { credentials?.deviceID }
+
+    /// 服务器状态（`ok` / `degraded` / `down`），不需要登录
+    public func ping() async throws -> String {
+        let output = try await anonymous.serverPingRetrieve()
+        guard case .ok(let ok) = output else { throw unexpected("ping", output) }
+        let body = try ok.body.json
+        return "\(body.status.rawValue)（版本 \(body.version)）"
+    }
+
+    public func login(
+        username: String, password: String, device: Components.Schemas.DeviceInfoRequest
+    ) async throws {
+        let output = try await anonymous.authTokenCreate(
+            body: .json(.init(username: username, password: password, device: device)))
+        guard case .created(let created) = output else { throw unexpected("登录", output) }
+        let pair = try created.body.json
+        update(Credentials(access: pair.access, refresh: pair.refresh, deviceID: pair.deviceId))
+    }
+
+    public func logout() {
+        update(nil)
+    }
+
+    /// 有效期至少还剩 `minValidity` 秒的 Access Token，不够时先刷新
+    public func accessToken(minValidity: TimeInterval = 60) async throws -> String {
+        guard let credentials else { throw ConnectionError.notLoggedIn }
+        if let expires = credentials.accessExpiresAt, expires.timeIntervalSince(clock()) > minValidity {
+            return credentials.access
+        }
+        return try await refresh().access
+    }
+
+    /// 用 Refresh Token 换新的一对 Token。并发调用只发一次请求（Refresh Token 只能用一次）。
+    @discardableResult
+    public func refresh() async throws -> Credentials {
+        if let refreshing { return try await refreshing.value }
+        guard let current = credentials else { throw ConnectionError.notLoggedIn }
+        let client = anonymous
+        let task = Task { () throws -> Credentials in
+            let output = try await client.authTokenRefreshCreate(
+                body: .json(.init(refresh: current.refresh)))
+            switch output {
+            case .ok(let ok):
+                let pair = try ok.body.json
+                return Credentials(access: pair.access, refresh: pair.refresh, deviceID: pair.deviceId)
+            case .undocumented(statusCode: 401, _):
+                // Refresh Token 过期或设备已被注销：需要重新登录
+                throw ConnectionError.notLoggedIn
+            default:
+                throw ConnectionError.unexpected(operation: "刷新 Token", detail: "\(output)")
+            }
+        }
+        refreshing = task
+        defer { refreshing = nil }
+        do {
+            let fresh = try await task.value
+            update(fresh)
+            return fresh
+        } catch ConnectionError.notLoggedIn {
+            update(nil)
+            throw ConnectionError.notLoggedIn
+        }
+    }
+
+    /// 按 SHA-256 查询服务器上是否已有（L3 去重），返回 key → 状态
+    public func check(sha256ByKey: [String: String]) async throws -> [String: Components.Schemas.CheckResultStatusEnum] {
+        let items = sha256ByKey.map { Components.Schemas.CheckItemRequest(key: $0.key, sha256: $0.value) }
+        let output = try await authorized.uploadsCheckCreate(body: .json(.init(items: items)))
+        guard case .ok(let ok) = output else { throw unexpected("查询去重", output) }
+        return Dictionary(uniqueKeysWithValues: try ok.body.json.results.map { ($0.key, $0.status) })
+    }
+
+    /// 创建上传会话（已有相同内容的未完成会话时服务端返回原会话，用于续传）
+    public func createUpload(
+        _ request: Components.Schemas.UploadCreateRequest
+    ) async throws -> Components.Schemas.UploadSession {
+        let output = try await authorized.uploadsCreate(body: .json(request))
+        switch output {
+        case .created(let created): return try created.body.json
+        case .ok(let ok): return try ok.body.json
+        default: throw unexpected("创建上传会话", output)
+        }
+    }
+
+    public func upload(id: String) async throws -> Components.Schemas.UploadSession {
+        let output = try await authorized.uploadsRetrieve(path: .init(id: id))
+        guard case .ok(let ok) = output else { throw unexpected("查询上传会话", output) }
+        return try ok.body.json
+    }
+
+    /// 所有分片到齐后提交，返回 Asset ID。幂等：重复调用返回同一个 ID。
+    public func complete(uploadID: String) async throws -> String {
+        let output = try await authorized.uploadsCompleteCreate(path: .init(id: uploadID))
+        guard case .ok(let ok) = output else { throw unexpected("提交上传", output) }
+        return try ok.body.json.assetId
+    }
+
+    /// 分片的上传地址（后台 URLSession 直接 PUT 文件，不经过生成的客户端）
+    public nonisolated func chunkURL(uploadID: String, role: String, index: Int) -> URL {
+        serverURL.appendingPathComponent("api/v1/uploads/\(uploadID)/files/\(role)/chunks/\(index)")
+    }
+
+    private func update(_ new: Credentials?) {
+        credentials = new
+        onCredentialsChange(new)
+    }
+
+    private func unexpected(_ operation: String, _ output: some Sendable) -> ConnectionError {
+        .unexpected(operation: operation, detail: "\(output)")
+    }
+}
+
+/// 给需要登录的请求加上 `Authorization: Bearer`
+struct BearerMiddleware: ClientMiddleware {
+    let reference: ConnectionReference
+
+    func intercept(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+        next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        var request = request
+        guard let connection = reference.connection else { throw ConnectionError.notLoggedIn }
+        request.headerFields[.authorization] = "Bearer \(try await connection.accessToken())"
+        return try await next(request, body, baseURL)
+    }
+}
+
+/// 中间件对连接的弱引用：只在初始化时写一次，之后只读
+final class ConnectionReference: @unchecked Sendable {
+    weak var connection: ServerConnection?
+}

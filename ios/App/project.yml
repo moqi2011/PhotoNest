@@ -25,6 +25,8 @@ targets:
         product: PhotoNestCore
       - package: PhotoNestKit
         product: PhotoNestAPI
+      - package: PhotoNestKit
+        product: PhotoNestBackup
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.moqi2011.PhotoNest
@@ -64,3 +66,4 @@ schemes:
       targets:
         - package: PhotoNestKit/PhotoNestCoreTests
         - package: PhotoNestKit/PhotoNestAPITests
+        - package: PhotoNestKit/PhotoNestBackupTests

@@ -48,3 +48,27 @@ struct ClientTests {
         #expect(result.status == .exists)
     }
 }
+
+@Suite("时间格式")
+struct DateTranscoderTests {
+    let transcoder = PhotoNestDateTranscoder()
+
+    @Test("带微秒与不带小数的 ISO 8601 都能解析")
+    func decodesBoth() throws {
+        let whole = try transcoder.decode("2026-12-11T17:05:29Z")
+        let fractional = try transcoder.decode("2026-12-11T17:05:29.496876Z")
+        #expect(whole.timeIntervalSince1970 == 1_797_008_729)
+        #expect(abs(fractional.timeIntervalSince(whole) - 0.496876) < 0.001)
+        #expect(throws: (any Error).self) { try transcoder.decode("2026-12-11") }
+    }
+
+    @Test("客户端用这套格式解析服务端返回的上传会话")
+    func clientUsesIt() async throws {
+        let transport = StubTransport(
+            body: #"{"id": "u1", "status": "pending", "chunk_size": 8388608, "expires_at": "2026-12-11T17:05:29.496876Z", "asset_id": null, "files": []}"#)
+        let client = Client(
+            serverURL: URL(string: "https://photos.example.com")!, configuration: .photoNest, transport: transport)
+        let response = try await client.uploadsRetrieve(path: .init(id: "u1"))
+        #expect(try response.ok.body.json.chunkSize == 8_388_608)
+    }
+}

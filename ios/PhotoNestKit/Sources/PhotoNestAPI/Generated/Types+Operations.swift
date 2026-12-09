@@ -2616,10 +2616,10 @@ public enum Operations {
             }
         }
         @frozen public enum Output: Sendable, Hashable {
-            public struct Ok: Sendable, Hashable {
-                /// - Remark: Generated from `#/paths/api/v1/auth/token/POST/responses/200/content`.
+            public struct Created: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/auth/token/POST/responses/201/content`.
                 @frozen public enum Body: Sendable, Hashable {
-                    /// - Remark: Generated from `#/paths/api/v1/auth/token/POST/responses/200/content/application\/json`.
+                    /// - Remark: Generated from `#/paths/api/v1/auth/token/POST/responses/201/content/application\/json`.
                     case json(Components.Schemas.TokenPair)
                     /// The associated value of the enum case if `self` is `.json`.
                     ///
@@ -2635,33 +2635,33 @@ public enum Operations {
                     }
                 }
                 /// Received HTTP response body
-                public var body: Operations.AuthTokenCreate.Output.Ok.Body
-                /// Creates a new `Ok`.
+                public var body: Operations.AuthTokenCreate.Output.Created.Body
+                /// Creates a new `Created`.
                 ///
                 /// - Parameters:
                 ///   - body: Received HTTP response body
-                public init(body: Operations.AuthTokenCreate.Output.Ok.Body) {
+                public init(body: Operations.AuthTokenCreate.Output.Created.Body) {
                     self.body = body
                 }
             }
             ///
             ///
-            /// - Remark: Generated from `#/paths//api/v1/auth/token/post(auth_token_create)/responses/200`.
+            /// - Remark: Generated from `#/paths//api/v1/auth/token/post(auth_token_create)/responses/201`.
             ///
-            /// HTTP response code: `200 ok`.
-            case ok(Operations.AuthTokenCreate.Output.Ok)
-            /// The associated value of the enum case if `self` is `.ok`.
+            /// HTTP response code: `201 created`.
+            case created(Operations.AuthTokenCreate.Output.Created)
+            /// The associated value of the enum case if `self` is `.created`.
             ///
-            /// - Throws: An error if `self` is not `.ok`.
-            /// - SeeAlso: `.ok`.
-            public var ok: Operations.AuthTokenCreate.Output.Ok {
+            /// - Throws: An error if `self` is not `.created`.
+            /// - SeeAlso: `.created`.
+            public var created: Operations.AuthTokenCreate.Output.Created {
                 get throws {
                     switch self {
-                    case let .ok(response):
+                    case let .created(response):
                         return response
                     default:
                         try throwUnexpectedResponseStatus(
-                            expectedStatus: "ok",
+                            expectedStatus: "created",
                             response: self
                         )
                     }

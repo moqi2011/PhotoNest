@@ -16,6 +16,7 @@ scripts/test.sh web npx vitest run src/timeline/layout.spec.ts
 scripts/test.sh backup                 # 数据库备份与恢复脚本（deploy/db-backup/selftest.sh）
 scripts/test.sh ios                    # iOS PhotoNestKit：接口代码与 OpenAPI 一致、编译、swift test（Linux）
 scripts/test.sh ios swift test --filter 分片
+scripts/lan-server.sh up               # 局域网开发服务器，iPhone 真机调试连这台电脑（logs / down / reset）
 scripts/test.sh e2e                    # Playwright 端到端（生产 Nginx 配置 + 生产配置 Django），结果在 web/e2e-results/
 scripts/test.sh e2e npx playwright test -g 时间线
 scripts/test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py   # 5 万条数据的性能测试，默认跳过
@@ -68,7 +69,7 @@ Vite + Vue 3 + TS + Pinia + TanStack Query + Naive UI + UnoCSS，TypeScript 锁�
 
 ### iOS（`ios/`）
 
-开发机没有 Mac：`ios/PhotoNestKit` 中不依赖 PhotoKit/UIKit 的代码在 Linux Docker（Swift 6.2，与 Xcode 26 一致）里编译测试；依赖 Apple 框架的部分由 GitHub Actions macOS 编译、模拟器测试，真机验证走 TestFlight（用户 iPhone 为 iOS 26，最低支持 iOS 17）。因此纯逻辑要放在可在 Linux 编译的 target 里，PhotoKit、后台 URLSession 等通过协议注入。分片上传走后台 URLSession 的"从文件上传"，不经过生成的客户端；切分规则 `ChunkPlan` 与服务端 `UploadFile.total_chunks` 一致。状态机唯一实现在 `BackupState.applying(_:)`。App 工程由 XcodeGen 从 `ios/App/project.yml` 生成（`.xcodeproj` 不提交），macOS 编译与模拟器测试在 `.github/workflows/ios.yml`（仅 `ios/`、`docs/api/` 改动时触发）；本机看不到 CI 日志时，公开仓库可不登录读 GitHub API 的任务状态与 annotations（xcbeautify 以 github-actions 格式输出错误）；任务日志下载需要管理员权限，拿不到，失败原因要靠 annotations 或在干净的 clone 中复现。TestFlight：推送到 main 时 `ios/ci/testflight.sh` 归档并用云端托管证书签名上传，Secrets 与苹果后台的准备见 `ios/README.md`。
+开发机（Linux）没有 Xcode，用户另有一台 Mac 编译、装到 iPhone：`ios/PhotoNestKit` 中不依赖 PhotoKit/UIKit 的代码在 Linux Docker（Swift 6.2，与 Xcode 26 一致）里编译测试；依赖 Apple 框架的部分由 GitHub Actions macOS 编译、模拟器测试，真机验证在用户的 Mac 上运行或走 TestFlight（用户 iPhone 为 iOS 26，最低支持 iOS 17）。因此纯逻辑要放在可在 Linux 编译的 target 里，PhotoKit、后台 URLSession 等通过协议注入。分片上传走后台 URLSession 的"从文件上传"，不经过生成的客户端；切分规则 `ChunkPlan` 与服务端 `UploadFile.total_chunks` 一致。登录、Token 刷新与上传会话在 `PhotoNestBackup`（Linux 可测）；生成的客户端必须用 `Configuration.photoNest`（服务端时间带微秒）。单元测试的模拟响应发现不了接口文档与实现不一致（例如状态码），改认证或上传协议后用 `LiveServerTests` 对 `scripts/lan-server.sh` 起的服务器跑一遍（见 `ios/README.md`）。App 首页目前是 M1b 技术验证页面。状态机唯一实现在 `BackupState.applying(_:)`。App 工程由 XcodeGen 从 `ios/App/project.yml` 生成（`.xcodeproj` 不提交），macOS 编译与模拟器测试在 `.github/workflows/ios.yml`（仅 `ios/`、`docs/api/` 改动时触发）；本机看不到 CI 日志时，公开仓库可不登录读 GitHub API 的任务状态与 annotations（xcbeautify 以 github-actions 格式输出错误）；任务日志下载需要管理员权限，拿不到，失败原因要靠 annotations 或在干净的 clone 中复现。TestFlight：推送到 main 时 `ios/ci/testflight.sh` 归档并用云端托管证书签名上传，Secrets 与苹果后台的准备见 `ios/README.md`。
 
 ### 部署与测试环境（`deploy/`）
 

@@ -10,6 +10,7 @@ let package = Package(
     products: [
         .library(name: "PhotoNestCore", targets: ["PhotoNestCore"]),
         .library(name: "PhotoNestAPI", targets: ["PhotoNestAPI"]),
+        .library(name: "PhotoNestBackup", targets: ["PhotoNestBackup"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-runtime", from: "1.8.0"),
@@ -27,7 +28,24 @@ let package = Package(
             ],
             exclude: ["openapi-generator-config.yaml"]
         ),
+        // 备份流程中不依赖 PhotoKit 的部分：登录与 Token 刷新、进行中的上传会话
+        .target(
+            name: "PhotoNestBackup",
+            dependencies: [
+                "PhotoNestCore",
+                "PhotoNestAPI",
+                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
+                .product(name: "OpenAPIURLSession", package: "swift-openapi-urlsession"),
+            ]
+        ),
         .testTarget(name: "PhotoNestCoreTests", dependencies: ["PhotoNestCore"]),
+        .testTarget(
+            name: "PhotoNestBackupTests",
+            dependencies: [
+                "PhotoNestBackup",
+                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
+            ]
+        ),
         .testTarget(
             name: "PhotoNestAPITests",
             dependencies: [

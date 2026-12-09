@@ -113,6 +113,9 @@ class TestTokenLogin:
         assert response.status_code == 200
         second = response.json()
         assert second["refresh"] != first["refresh"]
+        # 与登录返回的字段相同（文档中都是 TokenPair）
+        assert second.keys() == first.keys()
+        assert second["device_id"] == first["device_id"]
 
         # 旧的 Refresh Token 已被轮换，不能再用
         response = api_client.post(

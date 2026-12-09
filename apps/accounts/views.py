@@ -34,7 +34,13 @@ from .serializers import (
     UserDirectoryQuerySerializer,
     UserDirectorySerializer,
 )
-from .tokens import DEVICE_CLAIM, InvalidRefreshToken, issue_tokens, rotate_refresh_token
+from .tokens import (
+    DEVICE_CLAIM,
+    InvalidRefreshToken,
+    TokenPair,
+    issue_tokens,
+    rotate_refresh_token,
+)
 
 
 class InvalidCredentials(APIError):
@@ -111,7 +117,8 @@ class TokenLoginView(LoginThrottleMixin, APIView):
     authentication_classes = ()
     permission_classes = (AllowAny,)
 
-    @extend_schema(request=TokenLoginSerializer, responses=TokenPairSerializer)
+    # 登录即登记一台新设备，返回 201
+    @extend_schema(request=TokenLoginSerializer, responses={201: TokenPairSerializer})
     def post(self, request: Request) -> Response:
         serializer = TokenLoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -119,10 +126,7 @@ class TokenLoginView(LoginThrottleMixin, APIView):
         user = _authenticate(request, data["username"], data["password"])
         device = Device.objects.create(user=user, **data["device"])
         tokens = issue_tokens(device)
-        return Response(
-            {"access": tokens.access, "refresh": tokens.refresh, "device_id": device.id},
-            status=status.HTTP_201_CREATED,
-        )
+        return Response(_token_body(tokens), status=status.HTTP_201_CREATED)
 
 
 class TokenRefreshView(APIView):
@@ -137,7 +141,12 @@ class TokenRefreshView(APIView):
             tokens = rotate_refresh_token(serializer.validated_data["refresh"])
         except InvalidRefreshToken:
             raise InvalidToken() from None
-        return Response({"access": tokens.access, "refresh": tokens.refresh})
+        return Response(_token_body(tokens))
+
+
+def _token_body(tokens: TokenPair) -> dict[str, Any]:
+    # 登录与刷新返回同样的字段（TokenPairSerializer），iOS 用同一个类型解析
+    return {"access": tokens.access, "refresh": tokens.refresh, "device_id": tokens.device_id}
 
 
 class MeView(RetrieveUpdateAPIView):

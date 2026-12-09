@@ -6,6 +6,7 @@ Refresh Token 和 Access Token 都立即失效。
 """
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from django.db import transaction
 from django.utils import timezone
@@ -21,6 +22,7 @@ DEVICE_CLAIM = "device_id"
 class TokenPair:
     access: str
     refresh: str
+    device_id: UUID
 
 
 class InvalidRefreshToken(Exception):
@@ -34,7 +36,7 @@ def issue_tokens(device: Device) -> TokenPair:
     device.last_seen_at = timezone.now()
     device.save(update_fields=["refresh_token_jti", "last_seen_at"])
     # access_token 会复制 device_id 声明
-    return TokenPair(access=str(refresh.access_token), refresh=str(refresh))
+    return TokenPair(access=str(refresh.access_token), refresh=str(refresh), device_id=device.id)
 
 
 def rotate_refresh_token(raw_token: str) -> TokenPair:
