@@ -10,6 +10,7 @@ photonest/   项目配置；settings 分为 base / dev / prod / test
 deploy/      Dockerfile、Compose、Nginx；部署步骤见 deploy/README.md
 tests/       pytest 测试
 web/         Vue 3 前端；开发方式见 web/README.md
+ios/         iOS 的 Swift Package 与工具；开发方式见 ios/README.md
 docs/        设计文档
 ```
 
@@ -46,6 +47,7 @@ uv run mypy .
 ```bash
 scripts/test.sh                   # 后端 ruff + mypy + 全部测试、数据库备份脚本测试，再跑 Web 前端的检查
 scripts/test.sh backup            # 数据库备份与恢复脚本
+scripts/test.sh ios               # iOS 业务代码：接口代码一致、编译、单元测试
 scripts/gen-thumbhash-vectors.sh  # 升级前端 thumbhash 后重新生成 ThumbHash 测试向量
 scripts/test.sh pytest -k upload  # 后端：只跑指定命令
 scripts/test.sh web               # Web 前端：接口类型、类型检查、lint、单元测试、构建

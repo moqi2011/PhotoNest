@@ -35,3 +35,6 @@ web/dist/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+# Swift Package 构建产物
+ios/**/.build/
+ios/**/.swiftpm/

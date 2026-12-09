@@ -1,0 +1,39 @@
+// swift-tools-version: 6.2
+// PhotoNest iOS 的业务代码（文档 02 第 3 节：Core / Networking / Backup / UI 分包）。
+// 不依赖 UIKit/PhotoKit 的部分在 Linux 上也能编译和测试（scripts/test.sh ios），
+// App 工程（ios/App）引用这个包。
+import PackageDescription
+
+let package = Package(
+    name: "PhotoNestKit",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [
+        .library(name: "PhotoNestCore", targets: ["PhotoNestCore"]),
+        .library(name: "PhotoNestAPI", targets: ["PhotoNestAPI"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-openapi-runtime", from: "1.8.0"),
+        .package(url: "https://github.com/apple/swift-openapi-urlsession", from: "1.1.0"),
+    ],
+    targets: [
+        // 纯逻辑：本地备份状态机、重试退避、分片调度
+        .target(name: "PhotoNestCore"),
+        // 由 docs/api/openapi.yaml 生成的接口客户端（scripts/gen-ios-api.sh）
+        .target(
+            name: "PhotoNestAPI",
+            dependencies: [
+                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
+                .product(name: "OpenAPIURLSession", package: "swift-openapi-urlsession"),
+            ],
+            exclude: ["openapi-generator-config.yaml"]
+        ),
+        .testTarget(name: "PhotoNestCoreTests", dependencies: ["PhotoNestCore"]),
+        .testTarget(
+            name: "PhotoNestAPITests",
+            dependencies: [
+                "PhotoNestAPI",
+                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
+            ]
+        ),
+    ]
+)

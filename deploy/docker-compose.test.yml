@@ -5,6 +5,7 @@
 #   docker compose -f deploy/docker-compose.test.yml run --rm --build test pytest -k upload
 #   docker compose -f deploy/docker-compose.test.yml run --rm --build web-test
 #   docker compose -f deploy/docker-compose.test.yml run --rm backup-test
+#   docker compose -f deploy/docker-compose.test.yml run --rm --build ios-test
 
 name: photonest-test
 
@@ -26,6 +27,13 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: web-test
+
+  # iOS 业务代码（ios/PhotoNestKit）在 Linux 上的检查
+  ios-test:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: ios-test
 
   # 数据库备份与恢复脚本（deploy/db-backup）的测试，与生产的 db-backup 用同一镜像
   backup-test:

@@ -119,3 +119,23 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web ./
 CMD ["npx", "playwright", "test"]
+
+# ---------------------------------------------------------------------------
+# iOS 业务代码（ios/PhotoNestKit）在 Linux 上的检查（scripts/test.sh ios）：
+# 生成的接口代码与 OpenAPI 文档一致、编译、单元测试。Swift 版本与 Xcode 26 一致。
+# 依赖 PhotoKit/UIKit 的部分只能在 macOS 上编译，见 CI 的 ios-macos 任务。
+
+FROM swift:6.2-noble AS ios-test
+
+# 接口代码生成工具（swift-openapi-generator），单独一层缓存
+WORKDIR /app/ios/Tools
+COPY ios/Tools/Package.swift ios/Tools/Package.resolved ./
+RUN swift build -c release --product swift-openapi-generator 2>&1 | tail -1
+# 业务代码的依赖
+WORKDIR /app/ios/PhotoNestKit
+COPY ios/PhotoNestKit/Package.swift ios/PhotoNestKit/Package.resolved ./
+RUN swift package resolve
+COPY docs/api /app/docs/api
+COPY ios/check-linux.sh /app/ios/
+COPY ios/PhotoNestKit ./
+CMD ["/app/ios/check-linux.sh"]

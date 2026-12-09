@@ -1,0 +1,6 @@
+# scripts/gen-ios-api.sh 用这份配置从 docs/api/openapi.yaml 生成 Generated/ 下的代码
+generate:
+  - types
+  - client
+accessModifier: public
+namingStrategy: idiomatic

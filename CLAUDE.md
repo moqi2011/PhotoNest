@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-PhotoNest：家庭私有相册备份系统。Django + DRF 服务端、Vue 3 Web 端，iOS App 尚未开始。设计文档在 `docs/`（01 需求 … 05 部署），任务与进度以 `docs/06-开发计划.md` 为准，完成一项就在那里打勾并补充说明。文档、注释、提交说明都用中文。
+PhotoNest：家庭私有相册备份系统。Django + DRF 服务端、Vue 3 Web 端、iOS App（开发中，`ios/`）。设计文档在 `docs/`（01 需求 … 05 部署），任务与进度以 `docs/06-开发计划.md` 为准，完成一项就在那里打勾并补充说明。文档、注释、提交说明都用中文。
 
 ## 命令
 
@@ -14,6 +14,8 @@ scripts/test.sh pytest tests/test_uploads.py -k resume   # 后端：只跑指定
 scripts/test.sh web                    # Web：check:api、vue-tsc、eslint、prettier、vitest、build
 scripts/test.sh web npx vitest run src/timeline/layout.spec.ts
 scripts/test.sh backup                 # 数据库备份与恢复脚本（deploy/db-backup/selftest.sh）
+scripts/test.sh ios                    # iOS PhotoNestKit：接口代码与 OpenAPI 一致、编译、swift test（Linux）
+scripts/test.sh ios swift test --filter 分片
 scripts/test.sh e2e                    # Playwright 端到端（生产 Nginx 配置 + 生产配置 Django），结果在 web/e2e-results/
 scripts/test.sh e2e npx playwright test -g 时间线
 scripts/test.sh pytest -p no:cacheprovider -m perf -s tests/test_performance.py   # 5 万条数据的性能测试，默认跳过
@@ -31,7 +33,8 @@ scripts/gen-thumbhash-vectors.sh       # 重新生成 tests/data/thumbhash_vecto
 
 1. 改后端接口后运行 `scripts/export-openapi.sh` 重新导出，检查 diff；
 2. 在 `web/` 运行 `npm run gen:api` 重新生成 `src/api/schema.d.ts`（不要手改）；
-3. 同步更新文档 04 的接口描述。
+3. 运行 `scripts/gen-ios-api.sh` 重新生成 `ios/PhotoNestKit/Sources/PhotoNestAPI/Generated/`（不要手改，`scripts/test.sh ios` 检查一致）；
+4. 同步更新文档 04 的接口描述。
 
 ## 架构
 
@@ -63,13 +66,17 @@ Vite + Vue 3 + TS + Pinia + TanStack Query + Naive UI + UnoCSS，TypeScript 锁�
 - `timeline/`：用 `buckets` 估算各月高度 → 按月加载 → justified layout + 虚拟滚动；多选（`selection.ts`，Shift 连选跨未加载月份）；相册页复用同一套布局。
 - `viewer/`：PhotoSwipe 大图。序号由按月统计算出，可在整个图库上翻页，未加载的月份先占位；地址栏 `?asset=<id>` 可直达、后退关闭。
 
+### iOS（`ios/`）
+
+开发机没有 Mac：`ios/PhotoNestKit` 中不依赖 PhotoKit/UIKit 的代码在 Linux Docker（Swift 6.2，与 Xcode 26 一致）里编译测试；依赖 Apple 框架的部分由 GitHub Actions macOS 编译、模拟器测试，真机验证走 TestFlight（用户 iPhone 为 iOS 26，最低支持 iOS 17）。因此纯逻辑要放在可在 Linux 编译的 target 里，PhotoKit、后台 URLSession 等通过协议注入。分片上传走后台 URLSession 的"从文件上传"，不经过生成的客户端；切分规则 `ChunkPlan` 与服务端 `UploadFile.total_chunks` 一致。状态机唯一实现在 `BackupState.applying(_:)`。
+
 ### 部署与测试环境（`deploy/`）
 
-- 一个多阶段 `Dockerfile`：`base`（系统依赖）→ `test` / `runtime`，以及 `web-test`、`web-build`、`web`（nginx:stable + 前端构建产物，生产与 e2e 共用）、`e2e`（Playwright，版本须与 `web/package.json` 一致）。
+- 一个多阶段 `Dockerfile`：`base`（系统依赖）→ `test` / `runtime`，以及 `web-test`、`web-build`、`web`（nginx:stable + 前端构建产物，生产与 e2e 共用）、`e2e`（Playwright，版本须与 `web/package.json` 一致）、`ios-test`（Swift 6.2）。
 - `docker-compose.test.yml`（后端/Web 检查）、`docker-compose.e2e.yml`（整套环境，`seed_demo` 走真实媒体处理生成演示照片）、`docker-compose.yml`（生产，N100）、`docker-compose.dev.yml`（本地开发的 PostgreSQL + Redis）。
 - 数据库备份是独立的 `db-backup` 服务（与数据库同版本的 PostgreSQL 镜像，不放进应用镜像：Debian 自带的 pg_dump 17 导出的文件恢复不到 PG16），脚本在 `deploy/db-backup/`，恢复用 `deploy/restore-db.sh`。
 - Nginx 配置只有一份模板（`deploy/nginx/templates/`），生产与 e2e 共用。前端缓存：`index.html` 为 `no-cache`，Vite 输出的 `/assets/`（带哈希）长期缓存、不存在时返回 404 而不回退到 `index.html`；改 Vite 的输出目录或在 location 里加 `add_header` 时要一并处理（`add_header` 不继承，每处都要 include `security-headers.inc`），`web/e2e/hosting.e2e.ts` 覆盖这些响应头。
-- 部署步骤、数据库备份与恢复、M0 验收清单在 `deploy/README.md`。CI（`.github/workflows/ci.yml`）跑同样的内容：backend（含备份脚本测试）、web、e2e。
+- 部署步骤、数据库备份与恢复、M0 验收清单在 `deploy/README.md`。CI（`.github/workflows/ci.yml`）跑同样的内容：backend（含备份脚本测试）、web、ios-linux、e2e。
 
 ## 约定
 

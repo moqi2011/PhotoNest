@@ -35,6 +35,17 @@ jobs:
       - name: 接口类型、类型检查、lint、格式、单元测试、构建
         run: npm run check
 
+  # iOS 业务代码（ios/PhotoNestKit）在 Linux 上：接口代码与 OpenAPI 一致、编译、单元测试
+  ios-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test（Swift 6.2）
+        run: docker compose -f deploy/docker-compose.test.yml run --rm --build ios-test
+      - name: 清理
+        if: always()
+        run: docker compose -f deploy/docker-compose.test.yml down --remove-orphans
+
   # 端到端测试：与生产相同的 Nginx 配置、生产配置的 Django、构建好的前端
   e2e:
     runs-on: ubuntu-latest
