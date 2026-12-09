@@ -65,3 +65,48 @@ jobs:
           name: xcresult
           path: ${{ runner.temp }}/*.xcresult
           retention-days: 7
+
+  # 推送到 main（或在 Actions 页面手动运行）时，归档并上传到 TestFlight。
+  # 没有配置 Secrets 时跳过（见 ios/README.md 的"TestFlight"一节）。
+  testflight:
+    needs: macos
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      # 每次运行递增，作为构建号（App Store Connect 要求同一版本的构建号递增）
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: 检查 Secrets
+        id: secrets
+        run: |
+          if [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_PRIVATE_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::没有配置 TestFlight 所需的 Secrets，跳过上传（见 ios/README.md）"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+
+      - name: 生成工程
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: ios/App
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          resolved=PhotoNest.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          mkdir -p "$resolved"
+          cp ../PhotoNestKit/Package.resolved "$resolved/"
+
+      - name: 归档并上传 TestFlight
+        if: steps.secrets.outputs.ready == 'true'
+        run: ios/ci/testflight.sh
