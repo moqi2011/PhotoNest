@@ -44,7 +44,12 @@ final class FakeLibrary: PhotoLibrary {
         }
     }
 
-    func items() async throws -> [LibraryItem] { entries.value.map(\.item) }
+    let scans = Locked(0)
+
+    func items() async throws -> [LibraryItem] {
+        scans.update { $0 += 1 }
+        return entries.value.map(\.item)
+    }
 
     func cloudIdentifiers(for localIdentifiers: [String]) async -> [String: String] {
         var result: [String: String] = [:]
@@ -346,6 +351,39 @@ struct BackupEngineTests {
         await h.finishChunks()
         await run.value
         #expect(h.library.exports.value == ["first", "second"])
+    }
+
+    @Test("restart：正在运行时停止这一轮，按新的相册内容重新扫描")
+    func restartRescans() async throws {
+        var limits = BackupLimits()
+        limits.maxUploads = 1
+        let h = try Harness()
+        let engine = BackupEngine(
+            library: h.library, store: h.store, coordinator: h.coordinator,
+            exportDirectory: h.directory.appendingPathComponent("exports"),
+            log: EventLog(fileURL: h.directory.appendingPathComponent("log3.txt")), limits: limits,
+            clock: { Date(timeIntervalSince1970: 1_800_000_000) }, server: { h.server })
+        h.library.add("first", bytes: 4, created: 2)
+        h.library.add("second", bytes: 4, created: 1)
+
+        // 第一轮：first 在上传，second 等待空位
+        let run = Task { await engine.start() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(h.library.scans.value == 1)
+
+        // 备份范围变了：second 不在范围内了
+        h.library.entries.update { $0.removeAll { $0.item.localIdentifier == "second" } }
+        let restart = Task { await engine.restart() }
+        try await Task.sleep(for: .milliseconds(300))
+        await run.value
+        #expect(h.library.scans.value == 2)
+        #expect(try h.store.item("second") == nil)
+
+        await h.finishChunks()
+        await restart.value
+        #expect(h.library.exports.value == ["first"])
+        #expect(try h.state("first") == .done)
+        #expect(await engine.status.isRunning == false)
     }
 
     @Test("重新扫描：编辑过的重新备份，相册中删除的移除记录（服务端保留）")

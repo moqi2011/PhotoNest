@@ -3,11 +3,14 @@ import Foundation
 import Photos
 import PhotoNestBackup
 import PhotoNestCore
+import UIKit
 import UniformTypeIdentifiers
 
 /// 备份引擎用的相册（PhotoKit 实现）。PhotoKit 对象只在方法内部使用，对外只交出值类型。
 struct PhotoKitLibrary: PhotoLibrary {
     let log: EventLog
+    /// 当前的备份范围（每次扫描时读取，设置改了下次扫描生效）
+    let scope: @Sendable () -> BackupScope
 
     static func authorizationStatus() -> PHAuthorizationStatus {
         PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -20,20 +23,102 @@ struct PhotoKitLibrary: PhotoLibrary {
     // MARK: - 扫描
 
     func items() async throws -> [LibraryItem] {
-        let options = PHFetchOptions()
-        options.includeHiddenAssets = false
-        let result = PHAsset.fetchAssets(with: options)
+        let scope = scope()
         var items: [LibraryItem] = []
-        items.reserveCapacity(result.count)
-        result.enumerateObjects { asset, _, _ in
-            guard asset.mediaType == .image || asset.mediaType == .video else { return }
-            items.append(
-                LibraryItem(
-                    localIdentifier: asset.localIdentifier, mediaType: Self.mediaType(of: asset),
-                    createdAt: asset.creationDate, modificationDate: asset.modificationDate,
-                    isFavorite: asset.isFavorite, subtypes: Self.subtypes(of: asset)))
+        var seen = Set<String>()
+        func collect(_ result: PHFetchResult<PHAsset>) {
+            result.enumerateObjects { asset, _, _ in
+                guard asset.mediaType == .image || asset.mediaType == .video,
+                    seen.insert(asset.localIdentifier).inserted
+                else { return }
+                items.append(
+                    LibraryItem(
+                        localIdentifier: asset.localIdentifier, mediaType: Self.mediaType(of: asset),
+                        createdAt: asset.creationDate, modificationDate: asset.modificationDate,
+                        isFavorite: asset.isFavorite, subtypes: Self.subtypes(of: asset)))
+            }
+        }
+        if scope.allPhotos {
+            collect(PHAsset.fetchAssets(with: Self.assetOptions()))
+        } else if !scope.albumIDs.isEmpty {
+            // 一张照片在多个选中的相簿里只算一次；已删除的相簿取不到，直接跳过
+            let collections = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: scope.albumIDs, options: nil)
+            collections.enumerateObjects { collection, _, _ in
+                collect(PHAsset.fetchAssets(in: collection, options: Self.assetOptions()))
+            }
         }
         return items
+    }
+
+    private static func assetOptions() -> PHFetchOptions {
+        let options = PHFetchOptions()
+        options.includeHiddenAssets = false
+        return options
+    }
+
+    // MARK: - 相簿（备份范围的选择界面）
+
+    struct Album: Identifiable, Sendable {
+        var id: String
+        var title: String
+        var count: Int
+        /// 封面（最新的一张）
+        var coverID: String?
+        var isSmart: Bool
+    }
+
+    /// 可选的相簿：常用的系统分类在前，然后是用户建的相簿（含文件夹里的），只列出有照片的。
+    /// iCloud 共享相簿里只有压缩过的版本，不列出。
+    static func albums() -> [Album] {
+        let smartSubtypes: [PHAssetCollectionSubtype] = [
+            .smartAlbumFavorites, .smartAlbumVideos, .smartAlbumLivePhotos, .smartAlbumDepthEffect,
+            .smartAlbumSelfPortraits, .smartAlbumPanoramas, .smartAlbumSlomoVideos, .smartAlbumTimelapses,
+            .smartAlbumBursts, .smartAlbumScreenshots,
+        ]
+        var smart: [Album] = []
+        for subtype in smartSubtypes {
+            let result = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil)
+            result.enumerateObjects { collection, _, _ in
+                if let album = album(collection, smart: true) { smart.append(album) }
+            }
+        }
+        var mine: [Album] = []
+        let user = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+        user.enumerateObjects { collection, _, _ in
+            if let album = album(collection, smart: false) { mine.append(album) }
+        }
+        mine.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return smart + mine
+    }
+
+    private static func album(_ collection: PHAssetCollection, smart: Bool) -> Album? {
+        let options = assetOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        let assets = PHAsset.fetchAssets(in: collection, options: options)
+        guard assets.count > 0 else { return nil }
+        return Album(
+            id: collection.localIdentifier, title: collection.localizedTitle ?? "未命名相簿", count: assets.count,
+            coverID: assets.firstObject?.localIdentifier, isSmart: smart)
+    }
+
+    /// 相簿封面的小图（本机没有时不下载，返回 nil）
+    static func thumbnail(for localIdentifier: String, side: CGFloat) async -> UIImage? {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject else {
+            return nil
+        }
+        let options = PHImageRequestOptions()
+        // 只回调一次（opportunistic 会先给低清再给高清，回调两次）
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = false
+        let size = CGSize(width: side, height: side)
+        return await withCheckedContinuation { continuation in
+            PHImageManager.default().requestImage(
+                for: asset, targetSize: size, contentMode: .aspectFill, options: options
+            ) { image, _ in
+                continuation.resume(returning: image)
+            }
+        }
     }
 
     func cloudIdentifiers(for localIdentifiers: [String]) async -> [String: String] {

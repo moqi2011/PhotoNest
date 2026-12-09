@@ -45,7 +45,7 @@ final class AppServices: Sendable {
             await coordinator.chunkFinished(tag, status: status, error: error, body: body)
         }
         engine = BackupEngine(
-            library: PhotoKitLibrary(log: log), store: store, coordinator: coordinator,
+            library: PhotoKitLibrary(log: log, scope: { settings.value.scope }), store: store, coordinator: coordinator,
             exportDirectory: directory.appendingPathComponent("exports", isDirectory: true), log: log,
             pauseReason: { await Self.pauseReason(settings: settings.value, network: network) },
             server: { await connections.current() as (any BackupServer)? })
@@ -211,17 +211,6 @@ enum Keychain {
 }
 
 // MARK: - 设置与网络
-
-/// 备份设置（B-10）
-struct BackupSettings: Codable, Equatable, Sendable {
-    /// App 打开时自动开始备份
-    var autoBackup = true
-    var wifiOnly = true
-    var chargingOnly = false
-    var pauseOnLowPower = true
-    /// 前台备份时屏幕不自动锁定
-    var keepScreenOn = false
-}
 
 final class SettingsStore: @unchecked Sendable {
     private static let key = "backup.settings"

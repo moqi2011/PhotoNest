@@ -125,7 +125,18 @@ public actor BackupEngine {
         let task = Task { await self.run() }
         current = task
         await task.value
-        current = nil
+        // restart() 可能已换上新的一轮
+        if current == task { current = nil }
+    }
+
+    /// 停止当前这一轮（如果有）并重新开始，用于备份范围等设置改变后立即按新设置扫描
+    public func restart() async {
+        if let running = current {
+            running.cancel()
+            await running.value
+            if current == running { current = nil }
+        }
+        await start()
     }
 
     /// 停止：当前这一项处理完就结束；已交给系统的分片继续上传
