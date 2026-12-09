@@ -28,7 +28,7 @@ def main():
     if device is None:
         sys.exit("没有可用的 iPhone 模拟器")
     major, minor = runtime_version(runtime)
-    sys.stderr.write("%s（iOS %d.%d）\n" % (device["name"], major, minor))
+    sys.stderr.write(f"{device['name']}（iOS {major}.{minor}）\n")
     print(device["udid"])
 
 
