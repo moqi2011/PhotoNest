@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import environ
+from celery.schedules import crontab
 from django.utils.csp import CSP
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -211,6 +212,10 @@ CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {
     "cleanup-upload-sessions": {
         "task": "apps.uploads.tasks.cleanup_upload_sessions",
         "schedule": 60 * 60,
+    },
+    "recalculate-storage": {
+        "task": "apps.library.tasks.recalculate_storage",
+        "schedule": crontab(hour=4, minute=0),
     },
 }
 

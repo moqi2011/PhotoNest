@@ -19,6 +19,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from django.http import Http404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -119,8 +120,11 @@ def create_session(user: User, device: Device | None, data: dict[str, Any]) -> C
         raise errors.AssetExists(details={"asset_id": str(existing_asset)})
 
     total_size = sum(f["size"] for f in files)
-    if user.storage_quota is not None and user.storage_used + total_size > user.storage_quota:
-        raise errors.QuotaExceeded()
+    if user.storage_quota is not None:
+        # 从数据库读当前用量：上传完成时用 F() 原子累加，内存中的 user 可能是旧值
+        used = User.objects.filter(pk=user.pk).values_list("storage_used", flat=True).get()
+        if used + total_size > user.storage_quota:
+            raise errors.QuotaExceeded()
 
     # 尽早发现 NAS 未挂载，避免客户端白白上传
     storage.require_originals_volume()
@@ -332,6 +336,10 @@ def complete_session(session_id: UUID, user: User) -> Asset:
             AssetFile(asset=asset, role=f.role, blob=blobs[f.role], filename=f.filename)
             for f in files
         )
+        # 用量按 AssetFile 累加（文档 04）。在同一事务中更新，创建会话时的配额检查立即生效；
+        # 定时任务 recalculate_storage_used 按实际数据重算，纠正偏差
+        added = sum(blobs[f.role].size for f in files)
+        User.objects.filter(pk=user.pk).update(storage_used=F("storage_used") + added)
         _queue_processing(asset.id)
 
     session.status = UploadStatus.COMPLETED

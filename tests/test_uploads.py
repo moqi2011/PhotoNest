@@ -503,3 +503,61 @@ def test_subtypes_are_normalized(auth_client):
     asset = Asset.objects.get(id=backup(auth_client, {"original": PHOTO}, body))
     assert asset.subtypes == ["screenshot", "hdr", "burst"]
     assert asset.burst_id == "B-1"
+
+
+# ---------------------------------------------------------------------------
+# 存储用量（文档 04：按 AssetFile 累加，跨用户共享的 Blob 每人都计入）
+# ---------------------------------------------------------------------------
+
+
+class TestStorageUsed:
+    def test_complete_adds_usage_once(self, auth_client, user):
+        session = create(auth_client, live_photo_body()).json()
+        upload_file(auth_client, session["id"], "original", PHOTO)
+        upload_file(auth_client, session["id"], "live_video", LIVE_VIDEO)
+        assert complete(auth_client, session["id"]).status_code == 200
+        # 重复提交是幂等的，不重复计入
+        assert complete(auth_client, session["id"]).status_code == 200
+
+        user.refresh_from_db()
+        assert user.storage_used == len(PHOTO) + len(LIVE_VIDEO)
+
+    def test_shared_blob_counts_for_each_user(self, auth_client, user, other_user):
+        other = APIClient()
+        other.force_authenticate(other_user)
+        backup(auth_client, {"original": PHOTO}, photo_body())
+        backup(other, {"original": PHOTO}, photo_body())
+
+        user.refresh_from_db()
+        other_user.refresh_from_db()
+        assert user.storage_used == other_user.storage_used == len(PHOTO)
+
+    def test_quota_applies_after_real_uploads(self, api_client):
+        """以前上传完成时不累加用量，配额检查实际不起作用。"""
+        user = UserFactory(storage_quota=len(PHOTO) + 10)
+        api_client.force_authenticate(user)
+        backup(api_client, {"original": PHOTO}, photo_body())
+
+        other_photo = b"another-photo-" * 4
+        response = create(api_client, photo_body(other_photo, local_identifier="X/2"))
+        assert response.status_code == 507
+        assert response.json()["error"]["code"] == "quota_exceeded"
+
+    def test_recalculate_fixes_drift(self, auth_client, user, other_user):
+        from django.core.management import call_command
+
+        from apps.library.services import recalculate_storage_used
+
+        asset_id = backup(auth_client, {"original": PHOTO}, photo_body())
+        # 回收站中的照片仍占用配额（文档 03）
+        Asset.objects.filter(id=asset_id).update(deleted_at=timezone.now())
+        type(user).objects.filter(pk=user.pk).update(storage_used=-5)
+        type(other_user).objects.filter(pk=other_user.pk).update(storage_used=999)
+
+        changed = recalculate_storage_used()
+
+        assert changed == {user.username: (-5, len(PHOTO)), other_user.username: (999, 0)}
+        user.refresh_from_db()
+        assert user.storage_used == len(PHOTO)
+        assert recalculate_storage_used() == {}
+        call_command("recalculate_storage")

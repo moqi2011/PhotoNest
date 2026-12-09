@@ -19,7 +19,8 @@ from uuid import UUID
 from asgiref.sync import sync_to_async
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import QuerySet, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status
 
@@ -360,3 +361,25 @@ async def aiter_in_thread(iterator: Iterator[bytes]) -> AsyncIterator[bytes]:
     while (chunk := await step()) is not done:
         if chunk:
             yield cast(bytes, chunk)
+
+
+# ---------------------------------------------------------------------------
+# 存储用量（文档 04：按 AssetFile 大小累加，跨用户共享的 Blob 每人都计入；回收站中的仍计入）
+# ---------------------------------------------------------------------------
+
+
+def recalculate_storage_used() -> dict[str, tuple[int, int]]:
+    """按实际数据重算每个用户的 storage_used，返回有变化的用户：用户名 → (原值, 新值)。
+
+    上传完成时已即时累加；这里纠正删除、彻底删除（M2）等没有扣减或中途失败造成的偏差。
+    """
+    from apps.accounts.models import User
+
+    changed: dict[str, tuple[int, int]] = {}
+    users = User.objects.annotate(actual=Coalesce(Sum("assets__files__blob__size"), 0))
+    for user in users.only("id", "username", "storage_used"):
+        actual = int(user.actual)
+        if user.storage_used != actual:
+            changed[user.username] = (user.storage_used, actual)
+            User.objects.filter(pk=user.pk).update(storage_used=actual)
+    return changed
