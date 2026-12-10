@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../common/theme.dart';
 import '../native/bridge.dart';
 import '../state.dart';
+import 'failed_page.dart';
 import 'format.dart';
 
 /// 备份页：提醒、进度、各状态数量、正在上传的项目、开始 / 停止。备份本身在原生进行，这里只显示和发指令。
@@ -68,7 +69,14 @@ class BackupPage extends ConsumerWidget {
         break;
     }
     if (s.lastError != null && !s.isRunning) {
-      notices.add(NoticeCard(icon: Icons.error_outline, color: Colors.red, text: s.lastError!));
+      notices.add(
+        NoticeCard(
+          icon: Icons.error_outline,
+          color: Colors.red,
+          text: s.lastError!,
+          action: s.counts.failed > 0 ? ('查看失败的项目', () => _openFailed(context)) : null,
+        ),
+      );
     }
     return [
       for (final notice in notices) ...[notice, const SizedBox(height: 12)],
@@ -166,7 +174,12 @@ class _Stats extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: _Stat(label: '失败', value: counts.failed, color: counts.failed > 0 ? Colors.red : scheme.onSurface),
+          child: _Stat(
+            label: '失败',
+            value: counts.failed,
+            color: counts.failed > 0 ? Colors.red : scheme.onSurface,
+            onTap: () => _openFailed(context),
+          ),
         ),
       ],
     );
@@ -174,27 +187,38 @@ class _Stats extends StatelessWidget {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value, required this.color});
+  const _Stat({required this.label, required this.value, required this.color, this.onTap});
 
   final String label;
   final int value;
   final Color color;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-        child: Column(
-          children: [
-            Text(
-              '$value',
-              style: theme.textTheme.titleLarge?.copyWith(color: color, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(label, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-          ],
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+          child: Column(
+            children: [
+              Text(
+                '$value',
+                style: theme.textTheme.titleLarge?.copyWith(color: color, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 2),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(label, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  if (onTap != null) Icon(Icons.chevron_right, size: 14, color: theme.colorScheme.outline),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -276,3 +300,6 @@ class NoticeCard extends StatelessWidget {
     );
   }
 }
+
+void _openFailed(BuildContext context) =>
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const FailedPage()));

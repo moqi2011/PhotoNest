@@ -8,7 +8,10 @@ String phaseText(BackupSnapshot s) {
       final remaining = s.counts.pending + s.counts.inFlight + s.counts.failed;
       if (s.counts.total > 0 && remaining == 0) return '全部照片已备份';
       if (s.uploads.isNotEmpty) return '正在后台上传';
-      return s.finishedAtMs == null ? '尚未开始备份' : '备份已停止';
+      if (s.finishedAtMs == null) return '尚未开始备份';
+      // 跑完一轮、只剩失败的项目（会按间隔自动重试）
+      if (s.counts.pending + s.counts.inFlight == 0 && s.counts.failed > 0) return '备份完成，${s.counts.failed} 项失败';
+      return '备份已停止';
     case BackupPhase.scanning:
       return '正在扫描相册…';
     case BackupPhase.checking:
@@ -46,4 +49,43 @@ String formatTime(int millis) {
   final t = DateTime.fromMillisecondsSinceEpoch(millis);
   String two(int n) => n.toString().padLeft(2, '0');
   return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+}
+
+/// 备份范围的简短描述：全部照片，或所选相簿（一个时显示名称）
+String scopeText(BackupScopeData scope, List<AlbumInfo>? albums) {
+  if (scope.allPhotos) return '全部照片';
+  final ids = scope.albumIds.toSet();
+  if (ids.isEmpty) return '未选择相簿';
+  if (ids.length == 1 && albums != null) {
+    for (final album in albums) {
+      if (album.id == ids.first) return album.title;
+    }
+  }
+  return '${ids.length} 个相簿';
+}
+
+String authorizationText(PhotoAuthorization authorization) => switch (authorization) {
+  PhotoAuthorization.notDetermined => '尚未授权',
+  PhotoAuthorization.denied => '不允许',
+  PhotoAuthorization.restricted => '受限制',
+  PhotoAuthorization.limited => '部分照片',
+  PhotoAuthorization.authorized => '所有照片',
+};
+
+/// 失败项目的重试说明，例如“5 分钟后自动重试（已失败 2 次）”
+String retryText(FailedItem item, DateTime now) {
+  final retryAt = item.retryAtMs;
+  if (retryAt == null) return '已失败 ${item.failures} 次，不再自动重试';
+  final wait = DateTime.fromMillisecondsSinceEpoch(retryAt).difference(now);
+  final String when;
+  if (wait.inSeconds < 60) {
+    when = '即将';
+  } else if (wait.inSeconds <= 59 * 60) {
+    when = '${(wait.inSeconds / 60).ceil()} 分钟后'; // 向上取整：4 分 59 秒显示为 5 分钟
+  } else if (wait.inMinutes < 23 * 60 + 30) {
+    when = '${(wait.inMinutes / 60).round()} 小时后';
+  } else {
+    when = '${formatTime(retryAt)} ';
+  }
+  return '$when自动重试（已失败 ${item.failures} 次）';
 }

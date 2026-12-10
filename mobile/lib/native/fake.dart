@@ -14,10 +14,16 @@ NativeBridge fakeNative({Dio? dio, Duration tick = const Duration(milliseconds: 
   final log = <String>[];
   void write(String message) => log.add('${DateTime.now().toIso8601String()} $message');
   final session = FakeSessionApi(dio ?? Dio(), events, write);
+  final backup = FakeBackupApi(events, write, tick: tick);
   return NativeBridge(
     session: session,
-    backup: FakeBackupApi(events, write, tick: tick),
-    library: FakeLibraryApi(),
+    backup: backup,
+    // 与原生一致：授权后开着自动备份就开始
+    library: FakeLibraryApi(
+      onAuthorized: () async {
+        if ((await backup.settings()).autoBackup) await backup.start();
+      },
+    ),
     diagnostics: FakeDiagnosticsApi(log),
     events: events,
   );
@@ -234,7 +240,14 @@ class FakeBackupApi extends BackupApi {
   Future<BackupSettingsData> settings() async => _settings;
 
   @override
-  Future<void> updateSettings(BackupSettingsData settings) async => _settings = settings;
+  Future<void> updateSettings(BackupSettingsData settings) async {
+    final scope = settings.scope;
+    if (scope.allPhotos != _settings.scope.allPhotos ||
+        scope.albumIds.join(',') != _settings.scope.albumIds.join(',')) {
+      _log(scope.allPhotos ? '备份范围：全部照片' : '备份范围：${scope.albumIds.length} 个相簿 ${scope.albumIds.join(', ')}');
+    }
+    _settings = settings;
+  }
 
   @override
   Future<List<FailedItem>> failedItems(int limit) async => [
@@ -263,13 +276,20 @@ class FakeBackupApi extends BackupApi {
 }
 
 class FakeLibraryApi extends LibraryApi {
+  FakeLibraryApi({this.onAuthorized});
+
+  final Future<void> Function()? onAuthorized;
   PhotoAuthorization _authorization = PhotoAuthorization.notDetermined;
 
   @override
   Future<PhotoAuthorization> authorization() async => _authorization;
 
   @override
-  Future<PhotoAuthorization> requestAuthorization() async => _authorization = PhotoAuthorization.authorized;
+  Future<PhotoAuthorization> requestAuthorization() async {
+    _authorization = PhotoAuthorization.authorized;
+    await onAuthorized?.call();
+    return _authorization;
+  }
 
   @override
   Future<void> presentLimitedPicker() async {}
@@ -279,9 +299,13 @@ class FakeLibraryApi extends LibraryApi {
 
   @override
   Future<List<AlbumInfo>> albums() async => [
-    AlbumInfo(id: 'smart/favorites', title: '个人收藏', count: 42, isSmart: true),
-    AlbumInfo(id: 'smart/screenshots', title: '截屏', count: 310, isSmart: true),
     AlbumInfo(id: 'album/1', title: '旅行', count: 128, isSmart: false),
+    AlbumInfo(id: 'album/2', title: '孩子', count: 2346, isSmart: false),
+    AlbumInfo(id: 'album/3', title: '2025 年春节回老家拍的全家福和年夜饭', count: 57, isSmart: false),
+    AlbumInfo(id: 'album/4', title: '空相簿', count: 0, isSmart: false),
+    AlbumInfo(id: 'smart/favorites', title: '个人收藏', count: 42, isSmart: true),
+    AlbumInfo(id: 'smart/videos', title: '视频', count: 96, isSmart: true),
+    AlbumInfo(id: 'smart/screenshots', title: '截屏', count: 310, isSmart: true),
   ];
 
   @override

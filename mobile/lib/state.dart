@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -90,3 +91,17 @@ class SettingsController extends AsyncNotifier<BackupSettingsData> {
     await _native.backup.updateSettings(next);
   }
 }
+
+/// 本机相簿（备份范围页用）；进入页面时重新读取
+final albumsProvider = FutureProvider.autoDispose<List<AlbumInfo>>((ref) => ref.watch(nativeProvider).library.albums());
+
+/// 相簿封面（JPEG），本机没有时为 null
+final thumbnailProvider = FutureProvider.autoDispose.family<Uint8List?, String>(
+  (ref, localIdentifier) => ref.watch(nativeProvider).library.thumbnail(localIdentifier, 120),
+);
+
+/// 失败的项目：失败数量变化时（新的失败、重试成功）重新读取
+final failedItemsProvider = FutureProvider.autoDispose<List<FailedItem>>((ref) {
+  ref.watch(snapshotProvider.select((s) => s.value?.counts.failed));
+  return ref.watch(nativeProvider).backup.failedItems(500);
+});

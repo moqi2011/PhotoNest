@@ -45,8 +45,15 @@ void main() {
       );
       expect(phaseText(snapshot(BackupPhase.idle)), '尚未开始备份');
       expect(phaseText(snapshot(BackupPhase.idle, c: counts(total: 3, pending: 3), finishedAtMs: 1)), '备份已停止');
-      // 有失败的不算全部完成
-      expect(phaseText(snapshot(BackupPhase.idle, c: counts(total: 3, done: 2, failed: 1), finishedAtMs: 1)), '备份已停止');
+      // 跑完一轮只剩失败的：不算全部完成，也不是被停止
+      expect(
+        phaseText(snapshot(BackupPhase.idle, c: counts(total: 3, done: 2, failed: 1), finishedAtMs: 1)),
+        '备份完成，1 项失败',
+      );
+      expect(
+        phaseText(snapshot(BackupPhase.idle, c: counts(total: 4, done: 2, pending: 1, failed: 1), finishedAtMs: 1)),
+        '备份已停止',
+      );
     });
 
     test('进行中显示当前文件与暂停原因', () {
@@ -66,5 +73,33 @@ void main() {
     expect(formatBytes(1500), '1.50 KB');
     expect(formatBytes(1087993580), '1.09 GB');
     expect(formatBytes(250000000), '250 MB');
+  });
+
+  test('备份范围：全部照片、一个相簿显示名称、多个显示数量', () {
+    final albums = [
+      AlbumInfo(id: 'a', title: '旅行', count: 1, isSmart: false),
+      AlbumInfo(id: 'b', title: '截屏', count: 2, isSmart: true),
+    ];
+    expect(scopeText(BackupScopeData(allPhotos: true, albumIds: ['a']), albums), '全部照片');
+    expect(scopeText(BackupScopeData(allPhotos: false, albumIds: ['a']), albums), '旅行');
+    expect(scopeText(BackupScopeData(allPhotos: false, albumIds: ['a']), null), '1 个相簿');
+    expect(scopeText(BackupScopeData(allPhotos: false, albumIds: ['a', 'b', 'a']), albums), '2 个相簿');
+    expect(scopeText(BackupScopeData(allPhotos: false, albumIds: []), albums), '未选择相簿');
+  });
+
+  test('失败项目的重试说明', () {
+    final now = DateTime(2026, 12, 9, 18);
+    FailedItem item(Duration? wait) => FailedItem(
+      localIdentifier: 'x',
+      failures: 3,
+      retryAtMs: wait == null ? null : now.add(wait).millisecondsSinceEpoch,
+    );
+    expect(retryText(item(null), now), '已失败 3 次，不再自动重试');
+    expect(retryText(item(const Duration(seconds: 20)), now), '即将自动重试（已失败 3 次）');
+    expect(retryText(item(const Duration(seconds: -5)), now), '即将自动重试（已失败 3 次）');
+    expect(retryText(item(const Duration(minutes: 4, seconds: 59)), now), '5 分钟后自动重试（已失败 3 次）');
+    expect(retryText(item(const Duration(minutes: 59, seconds: 30)), now), '1 小时后自动重试（已失败 3 次）');
+    expect(retryText(item(const Duration(hours: 2)), now), '2 小时后自动重试（已失败 3 次）');
+    expect(retryText(item(const Duration(days: 2)), now), '2026-12-11 18:00 自动重试（已失败 3 次）');
   });
 }

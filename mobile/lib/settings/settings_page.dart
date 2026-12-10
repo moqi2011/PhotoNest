@@ -1,11 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../backup/failed_page.dart';
+import '../backup/format.dart';
+import '../common/group.dart';
+import '../native/bridge.dart';
 import '../state.dart';
+import 'log_page.dart';
+import 'scope_page.dart';
 
 final _versionProvider = FutureProvider<String>((ref) => ref.watch(nativeProvider).diagnostics.appVersion());
 
-/// 设置：账号与服务器、备份开关、退出登录、版本。备份范围、失败列表、诊断日志在第 2 步加上（文档 07）。
+/// 设置：账号与服务器、备份范围与开关、相册权限、诊断（失败列表、日志、重新核对）、退出登录、版本。
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -14,6 +20,9 @@ class SettingsPage extends ConsumerWidget {
     final session = ref.watch(sessionProvider).value;
     final settings = ref.watch(settingsProvider).value;
     final version = ref.watch(_versionProvider).value;
+    final authorization = ref.watch(authorizationProvider).value;
+    final failed = ref.watch(snapshotProvider.select((s) => s.value?.counts.failed ?? 0));
+    final native = ref.read(nativeProvider);
     final controller = ref.read(settingsProvider.notifier);
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
@@ -21,22 +30,23 @@ class SettingsPage extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
           if (session != null)
-            _Group(
+            SectionGroup(
               title: '账号',
               children: [
-                ListTile(title: const Text('用户名'), trailing: Text(session.username)),
-                ListTile(
-                  title: const Text('服务器'),
-                  subtitle: Text(session.serverUrl),
-                  trailing: Text(session.serverUrl == session.wanUrl ? '外网' : '内网'),
+                InfoRow(title: '用户名', value: session.username),
+                InfoRow(
+                  title: '服务器',
+                  subtitle: session.serverUrl,
+                  value: session.serverUrl == session.wanUrl ? '外网' : '内网',
                 ),
               ],
             ),
           if (settings != null)
-            _Group(
+            SectionGroup(
               title: '备份',
-              footer: '“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。',
+              footer: '“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。首次备份照片较多时，建议打开“屏幕常亮”并接上电源。',
               children: [
+                _ScopeRow(scope: settings.scope),
                 _toggle('打开 App 时自动备份', settings.autoBackup, (v) => controller.change((s) => s.autoBackup = v)),
                 _toggle('仅在 Wi-Fi 下备份', settings.wifiOnly, (v) => controller.change((s) => s.wifiOnly = v)),
                 _toggle('仅在充电时备份', settings.chargingOnly, (v) => controller.change((s) => s.chargingOnly = v)),
@@ -44,13 +54,27 @@ class SettingsPage extends ConsumerWidget {
                 _toggle('备份时屏幕常亮', settings.keepScreenOn, (v) => controller.change((s) => s.keepScreenOn = v)),
               ],
             ),
-          _Group(
+          if (authorization != null)
+            SectionGroup(
+              title: '相册',
+              children: [
+                InfoRow(title: '访问权限', value: authorizationText(authorization)),
+                if (authorization == PhotoAuthorization.limited)
+                  ActionRow(title: '调整可访问的照片', onTap: native.library.presentLimitedPicker),
+                ActionRow(title: '在系统设置中修改', onTap: native.library.openSettings),
+              ],
+            ),
+          SectionGroup(
+            title: '诊断',
+            footer: '“重新核对”会清空本机的备份记录，再与服务器逐一核对；已备份的照片不会重复上传。',
             children: [
-              ListTile(
-                title: Text('退出登录', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                onTap: () => _confirmLogout(context, ref),
-              ),
+              NavigationRow(title: '失败的项目', value: '$failed', onTap: () => _push(context, const FailedPage())),
+              NavigationRow(title: '诊断日志', onTap: () => _push(context, const LogPage())),
+              ActionRow(title: '重新核对全部照片', onTap: () => _confirmReset(context, ref)),
             ],
+          ),
+          SectionGroup(
+            children: [ActionRow(title: '退出登录', destructive: true, onTap: () => _confirmLogout(context, ref))],
           ),
           if (version != null)
             Padding(
@@ -70,6 +94,24 @@ class SettingsPage extends ConsumerWidget {
     return SwitchListTile.adaptive(title: Text(title), value: value, onChanged: onChanged);
   }
 
+  Future<void> _confirmReset(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog.adaptive(
+        title: const Text('重新核对全部照片？'),
+        content: const Text('会清空本机的备份记录，然后重新扫描相册、与服务器核对。照片很多时需要一些时间。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('重新核对')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final backup = ref.read(nativeProvider).backup;
+    await backup.resetLocalRecords();
+    await backup.start();
+  }
+
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -86,45 +128,21 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
-class _Group extends StatelessWidget {
-  const _Group({this.title, this.footer, required this.children});
+void _push(BuildContext context, Widget page) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
 
-  final String? title;
-  final String? footer;
-  final List<Widget> children;
+/// 备份范围：选了一个相簿时显示它的名字，要读一次相簿列表
+class _ScopeRow extends ConsumerWidget {
+  const _ScopeRow({required this.scope});
+
+  final BackupScopeData scope;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (title != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 16, bottom: 6),
-              child: Text(title!, style: muted),
-            ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                for (var i = 0; i < children.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 16),
-                  children[i],
-                ],
-              ],
-            ),
-          ),
-          if (footer != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 16, right: 16, top: 6),
-              child: Text(footer!, style: muted),
-            ),
-        ],
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final albums = !scope.allPhotos && scope.albumIds.length == 1 ? ref.watch(albumsProvider).value : null;
+    return NavigationRow(
+      title: '备份范围',
+      value: scopeText(scope, albums),
+      onTap: () => _push(context, ScopePage(initial: scope)),
     );
   }
 }

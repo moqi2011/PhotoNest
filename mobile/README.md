@@ -32,7 +32,7 @@ tool/check.sh          Docker 中运行的检查；tool/make_icon.py 生成 App 
 原生接口换成假实现：登录真的发到服务器（`scripts/lan-server.sh up` 起的开发服务器），备份进度是模拟的。
 
 ```bash
-cd app
+cd mobile
 flutter run -d linux            # 热重载：r，重启：R
 ```
 
@@ -56,7 +56,7 @@ docker run --rm -e PHOTONEST_LIVE_SERVER=http://<局域网 IP>:8080 photonest-te
 
 ```bash
 git pull
-cd app
+cd mobile
 flutter pub get
 # 第一次：写入自己的团队 ID（不提交），Xcode 自动签名要用
 echo 'DEVELOPMENT_TEAM = <团队 ID>' > ios/Flutter/Local.xcconfig

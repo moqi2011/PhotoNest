@@ -84,11 +84,11 @@ void main() {
     );
 
     expect(find.text('需要访问相册才能备份照片。'), findsOneWidget);
+    // 开着自动备份：授权后原生直接开始
     await tester.tap(find.text('允许访问'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.text('需要访问相册才能备份照片。'), findsNothing);
 
-    await tester.tap(find.text('开始备份'));
     // 模拟进度：扫描、核对之后开始准备第一个文件
     await tester.pump(const Duration(milliseconds: 35));
     expect(find.text('正在准备 IMG_0001.HEIC'), findsOneWidget);
@@ -121,5 +121,79 @@ void main() {
     await tapText(tester, '退出登录');
     await tapText(tester, '退出登录'); // 确认对话框
     expect(find.text('登录'), findsOneWidget);
+  });
+
+  testWidgets('备份范围：选相簿后才能保存，保存交给原生', (tester) async {
+    final (native, _) = await pumpApp(
+      tester,
+      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+    );
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部照片'), findsOneWidget);
+    await tapText(tester, '备份范围');
+
+    TextButton save() => tester.widget<TextButton>(find.widgetWithText(TextButton, '保存'));
+    expect(save().onPressed, isNull); // 没有改动
+    await tapText(tester, '选择的相簿');
+    expect(find.text('请至少选择一个相簿'), findsOneWidget);
+    expect(save().onPressed, isNull);
+
+    await tapText(tester, '旅行');
+    await tapText(tester, '截屏');
+    expect(save().onPressed, isNotNull);
+    await tapText(tester, '保存');
+
+    final scope = (await native.backup.settings()).scope;
+    expect(scope.allPhotos, isFalse);
+    expect(scope.albumIds, unorderedEquals(['album/1', 'smart/screenshots']));
+    expect(find.text('2 个相簿'), findsOneWidget); // 回到设置页
+  });
+
+  testWidgets('失败列表：备份结束后从提醒进入，显示原因并可全部重试', (tester) async {
+    await pumpApp(
+      tester,
+      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+    );
+    await tester.tap(find.text('允许访问')); // 授权后自动开始
+    // 模拟的一轮：2 个节拍扫描与核对，12 个文件各 5 个节拍
+    await tester.pump(const Duration(milliseconds: 10 * 70));
+    await tester.pumpAndSettle();
+    expect(find.text('开始备份'), findsOneWidget);
+
+    expect(find.text('备份完成，1 项失败'), findsOneWidget);
+
+    await tapText(tester, '查看失败的项目');
+    expect(find.text('IMG_0008.HEIC'), findsOneWidget);
+    expect(find.text('从 iCloud 下载失败（模拟）'), findsOneWidget);
+    expect(find.textContaining('自动重试（已失败 2 次）'), findsOneWidget);
+
+    await tapText(tester, '全部重试');
+    expect(find.text('已重新排队 1 项，开始备份'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 10 * 70));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('诊断日志：显示原生的日志，可以清空', (tester) async {
+    final (native, _) = await pumpApp(
+      tester,
+      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+    );
+    await native.backup.stop(); // 写一行日志
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('诊断日志'),
+      200,
+      scrollable: find.descendant(of: find.byType(SettingsPage), matching: find.byType(Scrollable)),
+    );
+    await tapText(tester, '诊断日志');
+    expect(find.textContaining('停止备份（模拟）'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('清空'));
+    await tester.pumpAndSettle();
+    await tapText(tester, '清空');
+    expect(find.text('没有日志'), findsOneWidget);
+    expect(await native.diagnostics.logText(), isEmpty);
   });
 }
