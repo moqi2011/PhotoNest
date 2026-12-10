@@ -166,7 +166,6 @@ class BackupSettingsData {
     required this.pauseOnLowPower,
     required this.keepScreenOn,
     required this.scope,
-    this.currentAlbumId,
   });
 
   bool autoBackup;
@@ -175,9 +174,6 @@ class BackupSettingsData {
   bool pauseOnLowPower;
   bool keepScreenOn;
   BackupScopeData scope;
-
-  /// 备份页当前的目标云端相册；"" 表示只备份到照片库，null 表示还没选
-  String? currentAlbumId;
 }
 
 class FailedItem {
@@ -288,14 +284,20 @@ abstract class BackupApi {
   @async
   int cancel(List<String> ids, String? albumId);
 
-  /// 从相册移除已加入的照片（照片仍在服务端的照片库中）。返回移除的数量
+  /// 要加入这个相册、还没加入的（等待上传、上传中、失败），相册页显示在最前面
   @async
-  int removeFromAlbum(List<String> ids, String albumId);
+  List<GridItem> albumPending(String albumId);
 }
 
 /// 云端相册（自己的）
 class CloudAlbum {
-  CloudAlbum({required this.id, required this.title, required this.assetCount, this.coverUrl});
+  CloudAlbum({
+    required this.id,
+    required this.title,
+    required this.assetCount,
+    this.coverUrl,
+    this.coverLocalIdentifier,
+  });
 
   String id;
   String title;
@@ -303,6 +305,43 @@ class CloudAlbum {
 
   /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
   String? coverUrl;
+
+  /// 封面照片在本机时的 localIdentifier（优先用本机缩略图）
+  String? coverLocalIdentifier;
+}
+
+/// 相册中的一张（服务端）
+class CloudAsset {
+  CloudAsset({
+    required this.id,
+    required this.mediaType,
+    required this.takenAtMs,
+    this.durationMs,
+    this.thumbUrl,
+    this.thumbhash,
+    this.localIdentifier,
+  });
+
+  String id;
+
+  /// photo / video / live_photo
+  String mediaType;
+  int takenAtMs;
+  int? durationMs;
+
+  /// 缩略图的签名 URL（相对服务器地址），还没生成时为 null
+  String? thumbUrl;
+  String? thumbhash;
+
+  /// 这张照片在本机时的 localIdentifier（优先用本机缩略图）
+  String? localIdentifier;
+}
+
+class CloudAssetPage {
+  CloudAssetPage({required this.items, this.nextCursor});
+
+  List<CloudAsset> items;
+  String? nextCursor;
 }
 
 /// 云端相册：备份时选择目标相册
@@ -314,9 +353,17 @@ abstract class CloudApi {
   @async
   CloudAlbum createAlbum(String title);
 
-  /// 相册中全部照片的服务端 ID（勾选状态，含在 Web 端加入的）。相册不存在时抛出 not_found
+  /// 相册中全部照片的服务端 ID（添加照片时标出已在相册中的，含在 Web 端加入的）。相册不存在时抛出 not_found
   @async
   List<String> albumAssetIds(String albumId);
+
+  /// 相册内容的一页（cursor 为 null 时第一页）。相册不存在时抛出 not_found
+  @async
+  CloudAssetPage albumAssets(String albumId, String? cursor);
+
+  /// 从相册移除（照片仍在服务端）。返回移除的数量
+  @async
+  int removeAssets(String albumId, List<String> assetIds);
 }
 
 // ---------------------------------------------------------------------------

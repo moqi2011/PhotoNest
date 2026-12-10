@@ -85,7 +85,6 @@ class SettingsController extends AsyncNotifier<BackupSettingsData> {
       pauseOnLowPower: current.pauseOnLowPower,
       keepScreenOn: current.keepScreenOn,
       scope: BackupScopeData(allPhotos: current.scope.allPhotos, albumIds: [...current.scope.albumIds]),
-      currentAlbumId: current.currentAlbumId,
     );
     edit(next);
     state = AsyncData(next);
@@ -150,15 +149,93 @@ class AlbumMembers extends AsyncNotifier<Set<String>> {
   void remove(Iterable<String> assetIds) => state = AsyncData({...?state.value}..removeAll(assetIds));
 }
 
-/// 在相册 album（"" 表示照片库）下这一项是否勾选
-bool isChecked(GridItem item, String album, Set<String> members) {
-  if (album.isEmpty) {
-    return item.state != ItemBackupState.notSelected && item.state != ItemBackupState.skipped;
-  }
+/// 这张本机照片是否已在相册 album 中（或正要加入）
+bool isInAlbum(GridItem item, String album, Set<String> members) {
   return item.pendingAlbumIds.contains(album) ||
       item.joinedAlbumIds.contains(album) ||
       (item.serverAssetId != null && members.contains(item.serverAssetId));
 }
+
+/// 服务端返回的相对地址（签名 URL）补上当前服务器地址
+String? resolveServerUrl(WidgetRef ref, String? url) {
+  if (url == null) return null;
+  if (url.startsWith('http')) return url;
+  final base = ref.read(sessionProvider).value?.serverUrl;
+  if (base == null) return null;
+  return base.endsWith('/') ? '${base.substring(0, base.length - 1)}$url' : '$base$url';
+}
+
+/// 相册内容（服务端），分页加载
+final albumAssetsProvider = AsyncNotifierProvider.autoDispose.family<AlbumAssets, AlbumAssetsState, String>(
+  AlbumAssets.new,
+);
+
+class AlbumAssetsState {
+  const AlbumAssetsState(this.items, this.nextCursor, {this.loadingMore = false});
+
+  final List<CloudAsset> items;
+  final String? nextCursor;
+  final bool loadingMore;
+}
+
+class AlbumAssets extends AsyncNotifier<AlbumAssetsState> {
+  AlbumAssets(this.albumId);
+
+  final String albumId;
+
+  CloudApi get _cloud => ref.read(nativeProvider).cloud;
+
+  @override
+  Future<AlbumAssetsState> build() async {
+    final page = await _cloud.albumAssets(albumId, null);
+    return AlbumAssetsState(page.items, page.nextCursor);
+  }
+
+  /// 滚到底部时加载下一页
+  Future<void> loadMore() async {
+    final current = state.value;
+    if (current == null || current.nextCursor == null || current.loadingMore) return;
+    state = AsyncData(AlbumAssetsState(current.items, current.nextCursor, loadingMore: true));
+    try {
+      final page = await _cloud.albumAssets(albumId, current.nextCursor);
+      final known = {for (final a in current.items) a.id};
+      state = AsyncData(
+        AlbumAssetsState([...current.items, ...page.items.where((a) => !known.contains(a.id))], page.nextCursor),
+      );
+    } catch (_) {
+      state = AsyncData(AlbumAssetsState(current.items, current.nextCursor));
+    }
+  }
+
+  /// 有照片新加入后重新读取第一页，合并到已加载的内容中（不丢掉已经加载的后几页）
+  Future<void> refreshHead() async {
+    final current = state.value;
+    if (current == null) return;
+    final page = await _cloud.albumAssets(albumId, null);
+    // 只加载过第一页：直接换成新的第一页
+    if (current.items.length <= page.items.length || current.nextCursor == null && page.nextCursor == null) {
+      state = AsyncData(AlbumAssetsState(page.items, page.nextCursor));
+      return;
+    }
+    final fresh = {for (final a in page.items) a.id};
+    state = AsyncData(
+      AlbumAssetsState([...page.items, ...current.items.where((a) => !fresh.contains(a.id))], current.nextCursor),
+    );
+  }
+
+  /// 移出相册后从列表中去掉
+  void removeLocally(Set<String> ids) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(AlbumAssetsState(current.items.where((a) => !ids.contains(a.id)).toList(), current.nextCursor));
+  }
+}
+
+/// 要加入相册、还没加入的本机照片（等待上传、上传中、失败）
+final albumPendingProvider = FutureProvider.autoDispose.family<List<GridItem>, String>((ref, albumId) {
+  ref.watch(_gridRevisionProvider);
+  return ref.watch(nativeProvider).backup.albumPending(albumId);
+});
 
 /// 正在上传的照片的进度（0~1），按 localIdentifier
 final uploadProgressProvider = Provider<Map<String, double>>((ref) {

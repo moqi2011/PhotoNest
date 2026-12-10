@@ -177,6 +177,8 @@ extension LiveServerTests {
         #expect(Set(members).contains(photoAsset) && members.count == 2)
         #expect(try await connection.removeFromAlbum(album.id, assetIDs: [photoAsset]))
         #expect(try await connection.albumAssetIDs(album.id)?.count == 1)
+        let page = try #require(try await connection.albumAssets(album.id, cursor: nil))
+        #expect(page.results.map(\.id) == members.filter { $0 != photoAsset })
         #expect(try await connection.albumAssetIDs("00000000-0000-7000-8000-000000000000") == nil)
         // 相册不存在时返回 false（404），不抛错
         #expect(try await connection.addToAlbum("00000000-0000-7000-8000-000000000000", assetIDs: [

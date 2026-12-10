@@ -274,6 +274,19 @@ public actor ServerConnection {
         return ids
     }
 
+    /// 相册内容的一页（按相册的排序）；相册不存在时返回 nil
+    public func albumAssets(_ albumID: String, cursor: String?, pageSize: Int = 120) async throws
+        -> Components.Schemas.AssetPage?
+    {
+        let output = try await authorized.albumsAssetsRetrieve(
+            path: .init(id: albumID), query: .init(cursor: cursor, pageSize: pageSize))
+        switch output {
+        case .ok(let ok): return try ok.body.json
+        case .undocumented(statusCode: 404, _): return nil
+        default: throw unexpected("读取相册内容", output)
+        }
+    }
+
     /// 从相册移除（照片本身保留）；相册不存在时返回 false
     public func removeFromAlbum(_ albumID: String, assetIDs: [String]) async throws -> Bool {
         for start in stride(from: 0, to: assetIDs.count, by: 1000) {

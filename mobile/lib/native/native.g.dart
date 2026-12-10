@@ -568,7 +568,6 @@ class BackupSettingsData {
     required this.pauseOnLowPower,
     required this.keepScreenOn,
     required this.scope,
-    this.currentAlbumId,
   });
 
   bool autoBackup;
@@ -583,11 +582,8 @@ class BackupSettingsData {
 
   BackupScopeData scope;
 
-  /// 备份页当前的目标云端相册；"" 表示只备份到照片库，null 表示还没选
-  String? currentAlbumId;
-
   List<Object?> _toList() {
-    return <Object?>[autoBackup, wifiOnly, chargingOnly, pauseOnLowPower, keepScreenOn, scope, currentAlbumId];
+    return <Object?>[autoBackup, wifiOnly, chargingOnly, pauseOnLowPower, keepScreenOn, scope];
   }
 
   Object encode() {
@@ -603,7 +599,6 @@ class BackupSettingsData {
       pauseOnLowPower: result[3]! as bool,
       keepScreenOn: result[4]! as bool,
       scope: result[5]! as BackupScopeData,
-      currentAlbumId: result[6] as String?,
     );
   }
 
@@ -621,8 +616,7 @@ class BackupSettingsData {
         _deepEquals(chargingOnly, other.chargingOnly) &&
         _deepEquals(pauseOnLowPower, other.pauseOnLowPower) &&
         _deepEquals(keepScreenOn, other.keepScreenOn) &&
-        _deepEquals(scope, other.scope) &&
-        _deepEquals(currentAlbumId, other.currentAlbumId);
+        _deepEquals(scope, other.scope);
   }
 
   @override
@@ -631,7 +625,7 @@ class BackupSettingsData {
 
   @override
   String toString() {
-    return 'BackupSettingsData(autoBackup: $autoBackup, wifiOnly: $wifiOnly, chargingOnly: $chargingOnly, pauseOnLowPower: $pauseOnLowPower, keepScreenOn: $keepScreenOn, scope: $scope, currentAlbumId: $currentAlbumId)';
+    return 'BackupSettingsData(autoBackup: $autoBackup, wifiOnly: $wifiOnly, chargingOnly: $chargingOnly, pauseOnLowPower: $pauseOnLowPower, keepScreenOn: $keepScreenOn, scope: $scope)';
   }
 }
 
@@ -828,7 +822,13 @@ class GridPage {
 
 /// 云端相册（自己的）
 class CloudAlbum {
-  CloudAlbum({required this.id, required this.title, required this.assetCount, this.coverUrl});
+  CloudAlbum({
+    required this.id,
+    required this.title,
+    required this.assetCount,
+    this.coverUrl,
+    this.coverLocalIdentifier,
+  });
 
   String id;
 
@@ -839,8 +839,11 @@ class CloudAlbum {
   /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
   String? coverUrl;
 
+  /// 封面照片在本机时的 localIdentifier（优先用本机缩略图）
+  String? coverLocalIdentifier;
+
   List<Object?> _toList() {
-    return <Object?>[id, title, assetCount, coverUrl];
+    return <Object?>[id, title, assetCount, coverUrl, coverLocalIdentifier];
   }
 
   Object encode() {
@@ -854,6 +857,7 @@ class CloudAlbum {
       title: result[1]! as String,
       assetCount: result[2]! as int,
       coverUrl: result[3] as String?,
+      coverLocalIdentifier: result[4] as String?,
     );
   }
 
@@ -869,7 +873,8 @@ class CloudAlbum {
     return _deepEquals(id, other.id) &&
         _deepEquals(title, other.title) &&
         _deepEquals(assetCount, other.assetCount) &&
-        _deepEquals(coverUrl, other.coverUrl);
+        _deepEquals(coverUrl, other.coverUrl) &&
+        _deepEquals(coverLocalIdentifier, other.coverLocalIdentifier);
   }
 
   @override
@@ -878,7 +883,127 @@ class CloudAlbum {
 
   @override
   String toString() {
-    return 'CloudAlbum(id: $id, title: $title, assetCount: $assetCount, coverUrl: $coverUrl)';
+    return 'CloudAlbum(id: $id, title: $title, assetCount: $assetCount, coverUrl: $coverUrl, coverLocalIdentifier: $coverLocalIdentifier)';
+  }
+}
+
+/// 相册中的一张（服务端）
+class CloudAsset {
+  CloudAsset({
+    required this.id,
+    required this.mediaType,
+    required this.takenAtMs,
+    this.durationMs,
+    this.thumbUrl,
+    this.thumbhash,
+    this.localIdentifier,
+  });
+
+  String id;
+
+  /// photo / video / live_photo
+  String mediaType;
+
+  int takenAtMs;
+
+  int? durationMs;
+
+  /// 缩略图的签名 URL（相对服务器地址），还没生成时为 null
+  String? thumbUrl;
+
+  String? thumbhash;
+
+  /// 这张照片在本机时的 localIdentifier（优先用本机缩略图）
+  String? localIdentifier;
+
+  List<Object?> _toList() {
+    return <Object?>[id, mediaType, takenAtMs, durationMs, thumbUrl, thumbhash, localIdentifier];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CloudAsset decode(Object result) {
+    result as List<Object?>;
+    return CloudAsset(
+      id: result[0]! as String,
+      mediaType: result[1]! as String,
+      takenAtMs: result[2]! as int,
+      durationMs: result[3] as int?,
+      thumbUrl: result[4] as String?,
+      thumbhash: result[5] as String?,
+      localIdentifier: result[6] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CloudAsset || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(mediaType, other.mediaType) &&
+        _deepEquals(takenAtMs, other.takenAtMs) &&
+        _deepEquals(durationMs, other.durationMs) &&
+        _deepEquals(thumbUrl, other.thumbUrl) &&
+        _deepEquals(thumbhash, other.thumbhash) &&
+        _deepEquals(localIdentifier, other.localIdentifier);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CloudAsset(id: $id, mediaType: $mediaType, takenAtMs: $takenAtMs, durationMs: $durationMs, thumbUrl: $thumbUrl, thumbhash: $thumbhash, localIdentifier: $localIdentifier)';
+  }
+}
+
+class CloudAssetPage {
+  CloudAssetPage({required this.items, this.nextCursor});
+
+  List<CloudAsset> items;
+
+  String? nextCursor;
+
+  List<Object?> _toList() {
+    return <Object?>[items, nextCursor];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CloudAssetPage decode(Object result) {
+    result as List<Object?>;
+    return CloudAssetPage(items: (result[0]! as List<Object?>).cast<CloudAsset>(), nextCursor: result[1] as String?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CloudAssetPage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(items, other.items) && _deepEquals(nextCursor, other.nextCursor);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CloudAssetPage(items: $items, nextCursor: $nextCursor)';
   }
 }
 
@@ -993,8 +1118,14 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is CloudAlbum) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumInfo) {
+    } else if (value is CloudAsset) {
       buffer.putUint8(144);
+      writeValue(buffer, value.encode());
+    } else if (value is CloudAssetPage) {
+      buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumInfo) {
+      buffer.putUint8(146);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1038,6 +1169,10 @@ class _PigeonCodec extends StandardMessageCodec {
       case 143:
         return CloudAlbum.decode(readValue(buffer)!);
       case 144:
+        return CloudAsset.decode(readValue(buffer)!);
+      case 145:
+        return CloudAssetPage.decode(readValue(buffer)!);
+      case 146:
         return AlbumInfo.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1315,23 +1450,22 @@ class BackupApi {
     return pigeonVar_replyValue! as int;
   }
 
-  /// 从相册移除已加入的照片（照片仍在服务端的照片库中）。返回移除的数量
-  Future<int> removeFromAlbum(List<String> ids, String albumId) async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.photonest.BackupApi.removeFromAlbum$pigeonVar_messageChannelSuffix';
+  /// 要加入这个相册、还没加入的（等待上传、上传中、失败），相册页显示在最前面
+  Future<List<GridItem>> albumPending(String albumId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.albumPending$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids, albumId]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as int;
+    return (pigeonVar_replyValue! as List<Object?>).cast<GridItem>();
   }
 }
 
@@ -1383,7 +1517,7 @@ class CloudApi {
     return pigeonVar_replyValue! as CloudAlbum;
   }
 
-  /// 相册中全部照片的服务端 ID（勾选状态，含在 Web 端加入的）。相册不存在时抛出 not_found
+  /// 相册中全部照片的服务端 ID（添加照片时标出已在相册中的，含在 Web 端加入的）。相册不存在时抛出 not_found
   Future<List<String>> albumAssetIds(String albumId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.albumAssetIds$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1399,6 +1533,42 @@ class CloudApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<String>();
+  }
+
+  /// 相册内容的一页（cursor 为 null 时第一页）。相册不存在时抛出 not_found
+  Future<CloudAssetPage> albumAssets(String albumId, String? cursor) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.albumAssets$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, cursor]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as CloudAssetPage;
+  }
+
+  /// 从相册移除（照片仍在服务端）。返回移除的数量
+  Future<int> removeAssets(String albumId, List<String> assetIds) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.removeAssets$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, assetIds]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
   }
 }
 

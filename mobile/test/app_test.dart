@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:photonest/app.dart';
 import 'package:photonest/native/bridge.dart';
 import 'package:photonest/native/fake.dart';
+import 'package:photonest/albums/album_page.dart';
 import 'package:photonest/settings/settings_page.dart';
 import 'package:photonest/state.dart';
 
@@ -65,8 +66,10 @@ Future<void> centerOn(WidgetTester tester, String id) async {
   await tester.pumpAndSettle();
 }
 
+final session = SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s');
+
 void main() {
-  testWidgets('登录：密码错误时显示原生给的提示，正确后进入备份页', (tester) async {
+  testWidgets('登录：密码错误时显示原生给的提示，正确后进入相册列表', (tester) async {
     final (_, stub) = await pumpApp(tester);
 
     expect(find.text('登录'), findsOneWidget);
@@ -81,95 +84,96 @@ void main() {
 
     expect(stub.lastRequest!.lanUrl, 'http://192.168.1.10:8080');
     expect(stub.lastRequest!.wanUrl, isNull);
-    expect(find.text('尚未开始备份'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('旅行'), findsOneWidget);
+    expect(find.text('2026 三亚'), findsOneWidget);
   });
 
-  testWidgets('备份页：先请求相册权限，授权后扫描并核对，网格显示哪些已在服务器上', (tester) async {
-    await pumpApp(
-      tester,
-      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
-    );
-
-    expect(find.text('需要访问相册才能备份照片。'), findsOneWidget);
-    // 开着“打开 App 时继续备份”：授权后原生直接扫描、核对
-    await tester.tap(find.text('允许访问'));
-    await tester.pump();
-    expect(find.text('需要访问相册才能备份照片。'), findsNothing);
-
-    // 模拟：扫描、核对各 1 个节拍；没选照片，不上传
-    await tester.pump(const Duration(milliseconds: 35));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('选择照片开始备份'), findsOneWidget);
-    expect(find.textContaining('已备份 228 / 240'), findsOneWidget);
-    // 最新的一张服务器上没有：没有角标；较早的显示实心云
-    expect(
-      find.descendant(of: find.byKey(const ValueKey('fake/240')), matching: find.byIcon(CupertinoIcons.cloud_fill)),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: find.byKey(const ValueKey('fake/228')), matching: find.byIcon(CupertinoIcons.cloud_fill)),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('相册网格：先选相册，点照片勾选即备份并加入相册；再点取消或移出相册', (tester) async {
-    final (native, _) = await pumpApp(
-      tester,
-      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
-    );
-    await tester.tap(find.text('允许访问'));
-    await tester.pump(const Duration(milliseconds: 35));
-    await tester.pumpAndSettle();
-    Finder check(String id) =>
-        find.descendant(of: find.byKey(ValueKey(id)), matching: find.byIcon(CupertinoIcons.checkmark));
+  testWidgets('相册：从底部上拉选择照片添加，已在服务端的直接加入，其余在后台上传后加入', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
     Future<int> count(String title) async =>
         (await native.cloud.albums()).firstWhere((a) => a.title == title).assetCount;
-
-    // 还没选相册：点照片先选相册，选好后这张就勾上并开始上传
-    expect(find.textContaining('选择要备份到的相册'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('fake/240')));
     await tester.pumpAndSettle();
     await tapText(tester, '旅行');
-    await tester.pumpAndSettle(); // 模拟的上传完成
-    expect(check('fake/240'), findsOneWidget);
-    expect(await count('旅行'), 12);
-    expect((await native.backup.settings()).currentAlbumId, 'cloud/1');
+    // 相册中已有的（在 Web 端加入的）
+    expect(find.byKey(const ValueKey('asset-210')), findsOneWidget);
+    expect(find.byKey(const ValueKey('asset-200')), findsOneWidget);
 
-    // 在 Web 端加入过的（较早的照片）也是勾上的；再点一下移出相册
-    expect(check('fake/205'), findsOneWidget);
-    await centerOn(tester, 'fake/205');
-    await tester.tap(find.byKey(const ValueKey('fake/205')));
+    // 添加：先请求相册权限，授权后读取本机相册
+    await tester.tap(find.byKey(const ValueKey('add-photos')));
     await tester.pumpAndSettle();
-    expect(check('fake/205'), findsNothing);
-    expect(await count('旅行'), 11);
-    // 回到顶部
-    await tester.fling(find.byKey(const ValueKey('fake/205')), const Offset(0, 2000), 3000);
+    expect(find.text('添加到“旅行”'), findsOneWidget);
+    expect(find.text('需要访问相册才能备份照片。'), findsOneWidget);
+    await tester.tap(find.text('允许访问'));
+    await tester.pump(const Duration(milliseconds: 35));
     await tester.pumpAndSettle();
+    expect(find.text('需要访问相册才能备份照片。'), findsNothing);
 
-    // 换到新建的相册：勾选已在服务端的直接加入，不重复上传
-    await tester.tap(find.textContaining('旅行'));
+    // 最新的一张服务器上没有（要上传），228 已在服务端（直接加入）
+    await tester.tap(find.byKey(const ValueKey('fake/240')));
+    await tester.tap(find.byKey(const ValueKey('fake/228')));
+    await tester.pump();
+
+    // 已在相册中的是灰色的勾，不能再选
+    await centerOn(tester, 'fake/210');
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('fake/210')), matching: find.byKey(const ValueKey('in-album'))),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('fake/210')));
+    await tester.pump();
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(find.text('已选择 2 项'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('add-confirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('已添加 2 项，在后台上传'), findsOneWidget);
+    expect(find.byKey(const ValueKey('asset-228')), findsOneWidget);
+
+    // 模拟的上传完成后加入相册
     await tester.pumpAndSettle();
-    await tapText(tester, '新建相册…');
+    expect(await count('旅行'), 13);
+    expect(find.textContaining('正在加入'), findsNothing);
+    expect(find.byKey(const ValueKey('asset-240')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3)); // 提示自动消失
+  });
+
+  testWidgets('相册：移出相册（照片仍在服务端）；还没传完的可以不加入；新建相册后进入', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await tapText(tester, '孩子');
+    await tester.tap(find.byKey(const ValueKey('asset-179')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '从相册移除');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('asset-179')), findsNothing);
+    expect((await native.cloud.albumAssetIds('cloud/2')).length, 29);
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    // 还没传完的：不加入（取消上传）
+    await native.library.requestAuthorization();
+    await tester.pump(const Duration(milliseconds: 35));
+    await tester.pumpAndSettle();
+    await native.backup.backUp(['fake/239'], 'cloud/2');
+    await native.backup.stop();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('正在加入 1 项'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('fake/239')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '不加入相册');
+    expect(find.textContaining('正在加入'), findsNothing);
+    expect((await native.backup.items(0, 3)).items[1].state, ItemBackupState.notSelected);
+
+    // 新建相册：建好直接进入，是空的
+    Navigator.of(tester.element(find.byType(AlbumPage))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-album')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('album-title')), '测试相册');
     await tester.pumpAndSettle();
     await tapText(tester, '创建');
-    expect(check('fake/240'), findsNothing); // 这个相册里还没有
-    await tester.tap(find.byKey(const ValueKey('fake/228')));
-    await tester.pumpAndSettle();
-    expect(check('fake/228'), findsOneWidget);
-    expect(await count('测试相册'), 1);
-
-    // 还没传完的再点一下：取消上传
-    await tester.tap(find.byKey(const ValueKey('fake/239')));
-    await tester.pump();
-    await native.backup.stop();
-    await tester.pumpAndSettle();
-    expect(check('fake/239'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('fake/239')));
-    await tester.pumpAndSettle();
-    expect(check('fake/239'), findsNothing);
-    final page = await native.backup.items(0, 3);
-    expect(page.items[1].state, ItemBackupState.notSelected);
+    expect(find.text('相册是空的'), findsOneWidget);
+    expect(find.text('测试相册'), findsWidgets);
   });
 
   testWidgets('设置：修改开关交给原生保存；退出登录回到登录页', (tester) async {
@@ -228,7 +232,7 @@ void main() {
       tester,
       session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
     );
-    await tester.tap(find.text('允许访问')); // 授权后自动扫描、核对
+    await native.library.requestAuthorization(); // 授权后自动扫描、核对
     await tester.pump(const Duration(milliseconds: 35));
     await tester.pumpAndSettle();
     // 选中最新的 12 张：每张 4 个节拍，其中一张下载失败

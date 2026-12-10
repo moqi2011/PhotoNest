@@ -117,27 +117,65 @@ final class BackupHost: BackupApi {
         Int64(await controller.cancel(ids, albumID: albumId))
     }
 
-    func removeFromAlbum(ids: [String], albumId: String) async throws -> Int64 {
-        do {
-            return Int64(try await controller.removeFromAlbum(ids, albumID: albumId))
-        } catch {
-            throw nativeError(error)
-        }
+    func albumPending(albumId: String) async throws -> [GridItem] {
+        ((try? AppServices.shared.store.pendingItems(albumID: albumId)) ?? []).map(GridItem.init)
     }
 }
 
 final class CloudHost: CloudApi {
     func albums() async throws -> [CloudAlbum] {
         do {
-            return try await connection().albums().map(CloudAlbum.init)
+            let albums = try await connection().albums()
+            let local = localIDs(albums.compactMap { $0.cover?.value1.id })
+            return albums.map { CloudAlbum($0, coverLocalIdentifier: $0.cover.flatMap { local[$0.value1.id] }) }
         } catch {
             throw nativeError(error)
         }
     }
 
+    func albumAssets(albumId: String, cursor: String?) async throws -> CloudAssetPage {
+        let page: Components.Schemas.AssetPage?
+        do {
+            page = try await connection().albumAssets(albumId, cursor: cursor)
+        } catch {
+            throw nativeError(error)
+        }
+        guard let page else { throw NativeError(code: "not_found", message: "相册已不存在", details: nil) }
+        let local = localIDs(page.results.map(\.id))
+        return CloudAssetPage(
+            items: page.results.map { asset in
+                CloudAsset(
+                    id: asset.id, mediaType: asset._type.value1.rawValue,
+                    takenAtMs: Int64(asset.takenAt.timeIntervalSince1970 * 1000), durationMs: asset.durationMs.map(Int64.init),
+                    thumbUrl: asset.urls.value1.thumb, thumbhash: asset.thumbhash, localIdentifier: local[asset.id])
+            },
+            nextCursor: page.nextCursor)
+    }
+
+    func removeAssets(albumId: String, assetIds: [String]) async throws -> Int64 {
+        let removed: Bool
+        do {
+            removed = try await connection().removeFromAlbum(albumId, assetIDs: assetIds)
+        } catch {
+            throw nativeError(error)
+        }
+        guard removed else { throw NativeError(code: "not_found", message: "相册已不存在", details: nil) }
+        do {
+            try AppServices.shared.store.leaveAlbum(albumId, assetIDs: assetIds, now: Date())
+            await AppServices.shared.log.write("从相册移除 \(assetIds.count) 项")
+            return Int64(assetIds.count)
+        } catch {
+            throw nativeError(error)
+        }
+    }
+
+    private func localIDs(_ assetIDs: [String]) -> [String: String] {
+        (try? AppServices.shared.store.localIdentifiers(forAssetIDs: assetIDs)) ?? [:]
+    }
+
     func createAlbum(title: String) async throws -> CloudAlbum {
         do {
-            return CloudAlbum(try await connection().createAlbum(title: title))
+            return CloudAlbum(try await connection().createAlbum(title: title), coverLocalIdentifier: nil)
         } catch {
             throw nativeError(error)
         }
@@ -163,10 +201,10 @@ final class CloudHost: CloudApi {
 }
 
 extension CloudAlbum {
-    init(_ album: Components.Schemas.Album) {
+    init(_ album: Components.Schemas.Album, coverLocalIdentifier: String?) {
         self.init(
             id: album.id, title: album.title, assetCount: Int64(album.assetCount),
-            coverUrl: album.cover?.value1.urls.thumb)
+            coverUrl: album.cover?.value1.urls.thumb, coverLocalIdentifier: coverLocalIdentifier)
     }
 }
 

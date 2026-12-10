@@ -210,19 +210,6 @@ final class AppController {
         return count
     }
 
-    /// 从相册移除已加入的照片（照片仍在服务端）
-    func removeFromAlbum(_ ids: [String], albumID: String) async throws -> Int {
-        guard let connection = await services.connections.current() else { throw ConnectionError.notLoggedIn }
-        let store = services.store
-        let items = ids.compactMap { try? store.item($0) }
-        let assetIDs = items.compactMap(\.serverAssetID)
-        if !assetIDs.isEmpty { _ = try await connection.removeFromAlbum(albumID, assetIDs: assetIDs) }
-        try store.leaveAlbum(albumID, from: items.map(\.localIdentifier), now: Date())
-        await services.log.write("从相册移除 \(assetIDs.count) 项")
-        await publish()
-        return assetIDs.count
-    }
-
     /// 清空本地备份记录，下次备份时重新与服务端核对
     func resetLocalRecords() async {
         await services.engine.stop()
@@ -314,8 +301,7 @@ extension BackupSettings {
     var native: BackupSettingsData {
         BackupSettingsData(
             autoBackup: autoBackup, wifiOnly: wifiOnly, chargingOnly: chargingOnly, pauseOnLowPower: pauseOnLowPower,
-            keepScreenOn: keepScreenOn, scope: BackupScopeData(allPhotos: scope.allPhotos, albumIds: scope.albumIDs),
-            currentAlbumId: currentAlbumID)
+            keepScreenOn: keepScreenOn, scope: BackupScopeData(allPhotos: scope.allPhotos, albumIds: scope.albumIDs))
     }
 
     init(_ data: BackupSettingsData) {
@@ -326,7 +312,6 @@ extension BackupSettings {
         pauseOnLowPower = data.pauseOnLowPower
         keepScreenOn = data.keepScreenOn
         scope = BackupScope(allPhotos: data.scope.allPhotos, albumIDs: data.scope.albumIds)
-        currentAlbumID = data.currentAlbumId
     }
 }
 

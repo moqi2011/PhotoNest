@@ -19,6 +19,7 @@ NativeBridge fakeNative({Dio? dio, Duration tick = const Duration(milliseconds: 
   final session = FakeSessionApi(dio ?? Dio(), events, write);
   final cloud = FakeCloudApi();
   final backup = FakeBackupApi(events, write, cloud, tick: tick);
+  cloud.onRemoved = backup.leave;
   return NativeBridge(
     session: session,
     backup: backup,
@@ -26,6 +27,7 @@ NativeBridge fakeNative({Dio? dio, Duration tick = const Duration(milliseconds: 
     // 与原生一致：授权后开着自动备份就开始
     library: FakeLibraryApi(
       onAuthorized: () async {
+        events.onAuthorizationChanged(PhotoAuthorization.authorized);
         if ((await backup.settings()).autoBackup) await backup.start();
       },
     ),
@@ -408,16 +410,16 @@ class FakeBackupApi extends BackupApi {
   }
 
   @override
-  Future<int> removeFromAlbum(List<String> ids, String albumId) async {
-    final items = _items.where((i) => ids.contains(i.id) && i.state == ItemBackupState.done).toList();
-    cloud.remove(albumId, [for (final i in items) i.assetId]);
-    for (final item in items) {
+  Future<List<GridItem>> albumPending(String albumId) async => [
+    for (final item in _items.reversed.where((i) => i.albums.contains(albumId))) item.grid,
+  ];
+
+  /// 在相册页移出相册后（FakeCloudApi 调用）
+  void leave(String albumId, Iterable<String> assetIds) {
+    for (final item in _items.where((i) => assetIds.contains(i.assetId))) {
       item.joined.remove(albumId);
-      item.albums.remove(albumId);
     }
-    _log('从相册移除 ${items.length} 项');
     _emit();
-    return items.length;
   }
 }
 
@@ -460,8 +462,15 @@ class _FakeItem {
   );
 }
 
-/// 模拟的云端相册。“旅行”“孩子”里已有一些较早的照片（相当于在 Web 端加入的）
+/// 模拟的云端相册。“旅行”“孩子”里已有一些较早的照片（相当于在 Web 端加入的）。照片 asset-N 对应本机的 fake/N
 class FakeCloudApi extends CloudApi {
+  FakeCloudApi({this.libraryCount = 240});
+
+  final int libraryCount;
+
+  /// 移出相册时通知模拟的备份（更新本机记录）
+  void Function(String albumId, Iterable<String> assetIds)? onRemoved;
+
   final _titles = <String, String>{'cloud/1': '旅行', 'cloud/2': '孩子', 'cloud/3': '2026 三亚'};
   final _members = <String, Set<String>>{
     'cloud/1': {for (var i = 200; i <= 210; i++) 'asset-$i'},
@@ -469,15 +478,24 @@ class FakeCloudApi extends CloudApi {
     'cloud/3': {},
   };
   var _next = 4;
+  static const _pageSize = 60;
 
   void add(String albumId, Iterable<String> assetIds) => _members[albumId]?.addAll(assetIds);
 
-  void remove(String albumId, Iterable<String> assetIds) => _members[albumId]?.removeAll(assetIds);
+  static int _number(String assetId) => int.parse(assetId.substring('asset-'.length));
+
+  /// 新拍的在前
+  List<String> _sorted(String albumId) => _members[albumId]!.toList()..sort((a, b) => _number(b) - _number(a));
 
   @override
   Future<List<CloudAlbum>> albums() async => [
     for (final id in _titles.keys.toList().reversed)
-      CloudAlbum(id: id, title: _titles[id]!, assetCount: _members[id]!.length),
+      CloudAlbum(
+        id: id,
+        title: _titles[id]!,
+        assetCount: _members[id]!.length,
+        coverLocalIdentifier: _members[id]!.isEmpty ? null : 'fake/${_number(_sorted(id).first)}',
+      ),
   ];
 
   @override
@@ -488,11 +506,42 @@ class FakeCloudApi extends CloudApi {
     return CloudAlbum(id: id, title: title, assetCount: 0);
   }
 
+  Set<String> _album(String albumId) =>
+      _members[albumId] ?? (throw PlatformException(code: 'not_found', message: '相册已不存在'));
+
   @override
-  Future<List<String>> albumAssetIds(String albumId) async {
-    final members = _members[albumId];
-    if (members == null) throw PlatformException(code: 'not_found', message: '相册已不存在');
-    return members.toList();
+  Future<List<String>> albumAssetIds(String albumId) async => _album(albumId).toList();
+
+  @override
+  Future<CloudAssetPage> albumAssets(String albumId, String? cursor) async {
+    _album(albumId);
+    final all = _sorted(albumId);
+    final start = cursor == null ? 0 : int.parse(cursor);
+    final end = (start + _pageSize).clamp(0, all.length);
+    return CloudAssetPage(
+      items: [
+        for (final id in all.sublist(start, end))
+          CloudAsset(
+            id: id,
+            mediaType: _number(id) % 9 == 0 ? 'video' : (_number(id) % 6 == 0 ? 'live_photo' : 'photo'),
+            takenAtMs: DateTime(
+              2026,
+              12,
+              9,
+              18,
+            ).subtract(Duration(hours: (libraryCount - _number(id)) * 7)).millisecondsSinceEpoch,
+            localIdentifier: 'fake/${_number(id)}',
+          ),
+      ],
+      nextCursor: end < all.length ? '$end' : null,
+    );
+  }
+
+  @override
+  Future<int> removeAssets(String albumId, List<String> assetIds) async {
+    _album(albumId).removeAll(assetIds);
+    onRemoved?.call(albumId, assetIds);
+    return assetIds.length;
   }
 }
 

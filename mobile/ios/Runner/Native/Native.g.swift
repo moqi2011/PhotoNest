@@ -632,8 +632,6 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
   var pauseOnLowPower: Bool
   var keepScreenOn: Bool
   var scope: BackupScopeData
-  /// 备份页当前的目标云端相册；"" 表示只备份到照片库，null 表示还没选
-  var currentAlbumId: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -644,7 +642,6 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
     let pauseOnLowPower = pigeonVar_list[3] as! Bool
     let keepScreenOn = pigeonVar_list[4] as! Bool
     let scope = pigeonVar_list[5] as! BackupScopeData
-    let currentAlbumId: String? = nilOrValue(pigeonVar_list[6])
 
     return BackupSettingsData(
       autoBackup: autoBackup,
@@ -652,8 +649,7 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
       chargingOnly: chargingOnly,
       pauseOnLowPower: pauseOnLowPower,
       keepScreenOn: keepScreenOn,
-      scope: scope,
-      currentAlbumId: currentAlbumId
+      scope: scope
     )
   }
   func toList() -> [Any?] {
@@ -664,14 +660,13 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
       pauseOnLowPower,
       keepScreenOn,
       scope,
-      currentAlbumId,
     ]
   }
   static func == (lhs: BackupSettingsData, rhs: BackupSettingsData) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.autoBackup, rhs.autoBackup) && NativePigeonInternal.deepEquals(lhs.wifiOnly, rhs.wifiOnly) && NativePigeonInternal.deepEquals(lhs.chargingOnly, rhs.chargingOnly) && NativePigeonInternal.deepEquals(lhs.pauseOnLowPower, rhs.pauseOnLowPower) && NativePigeonInternal.deepEquals(lhs.keepScreenOn, rhs.keepScreenOn) && NativePigeonInternal.deepEquals(lhs.scope, rhs.scope) && NativePigeonInternal.deepEquals(lhs.currentAlbumId, rhs.currentAlbumId)
+    return NativePigeonInternal.deepEquals(lhs.autoBackup, rhs.autoBackup) && NativePigeonInternal.deepEquals(lhs.wifiOnly, rhs.wifiOnly) && NativePigeonInternal.deepEquals(lhs.chargingOnly, rhs.chargingOnly) && NativePigeonInternal.deepEquals(lhs.pauseOnLowPower, rhs.pauseOnLowPower) && NativePigeonInternal.deepEquals(lhs.keepScreenOn, rhs.keepScreenOn) && NativePigeonInternal.deepEquals(lhs.scope, rhs.scope)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -682,11 +677,10 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: pauseOnLowPower, hasher: &hasher)
     NativePigeonInternal.deepHash(value: keepScreenOn, hasher: &hasher)
     NativePigeonInternal.deepHash(value: scope, hasher: &hasher)
-    NativePigeonInternal.deepHash(value: currentAlbumId, hasher: &hasher)
   }
 
   public var description: String {
-    return "BackupSettingsData(autoBackup: \(String(describing: autoBackup)), wifiOnly: \(String(describing: wifiOnly)), chargingOnly: \(String(describing: chargingOnly)), pauseOnLowPower: \(String(describing: pauseOnLowPower)), keepScreenOn: \(String(describing: keepScreenOn)), scope: \(String(describing: scope)), currentAlbumId: \(String(describing: currentAlbumId)))"
+    return "BackupSettingsData(autoBackup: \(String(describing: autoBackup)), wifiOnly: \(String(describing: wifiOnly)), chargingOnly: \(String(describing: chargingOnly)), pauseOnLowPower: \(String(describing: pauseOnLowPower)), keepScreenOn: \(String(describing: keepScreenOn)), scope: \(String(describing: scope)))"
   }
 }
 
@@ -877,6 +871,8 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
   var assetCount: Int64
   /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
   var coverUrl: String? = nil
+  /// 封面照片在本机时的 localIdentifier（优先用本机缩略图）
+  var coverLocalIdentifier: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -885,12 +881,14 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
     let title = pigeonVar_list[1] as! String
     let assetCount = pigeonVar_list[2] as! Int64
     let coverUrl: String? = nilOrValue(pigeonVar_list[3])
+    let coverLocalIdentifier: String? = nilOrValue(pigeonVar_list[4])
 
     return CloudAlbum(
       id: id,
       title: title,
       assetCount: assetCount,
-      coverUrl: coverUrl
+      coverUrl: coverUrl,
+      coverLocalIdentifier: coverLocalIdentifier
     )
   }
   func toList() -> [Any?] {
@@ -899,13 +897,14 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
       title,
       assetCount,
       coverUrl,
+      coverLocalIdentifier,
     ]
   }
   static func == (lhs: CloudAlbum, rhs: CloudAlbum) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.title, rhs.title) && NativePigeonInternal.deepEquals(lhs.assetCount, rhs.assetCount) && NativePigeonInternal.deepEquals(lhs.coverUrl, rhs.coverUrl)
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.title, rhs.title) && NativePigeonInternal.deepEquals(lhs.assetCount, rhs.assetCount) && NativePigeonInternal.deepEquals(lhs.coverUrl, rhs.coverUrl) && NativePigeonInternal.deepEquals(lhs.coverLocalIdentifier, rhs.coverLocalIdentifier)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -914,10 +913,121 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: title, hasher: &hasher)
     NativePigeonInternal.deepHash(value: assetCount, hasher: &hasher)
     NativePigeonInternal.deepHash(value: coverUrl, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: coverLocalIdentifier, hasher: &hasher)
   }
 
   public var description: String {
-    return "CloudAlbum(id: \(String(describing: id)), title: \(String(describing: title)), assetCount: \(String(describing: assetCount)), coverUrl: \(String(describing: coverUrl)))"
+    return "CloudAlbum(id: \(String(describing: id)), title: \(String(describing: title)), assetCount: \(String(describing: assetCount)), coverUrl: \(String(describing: coverUrl)), coverLocalIdentifier: \(String(describing: coverLocalIdentifier)))"
+  }
+}
+
+/// 相册中的一张（服务端）
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct CloudAsset: Hashable, CustomStringConvertible {
+  var id: String
+  /// photo / video / live_photo
+  var mediaType: String
+  var takenAtMs: Int64
+  var durationMs: Int64? = nil
+  /// 缩略图的签名 URL（相对服务器地址），还没生成时为 null
+  var thumbUrl: String? = nil
+  var thumbhash: String? = nil
+  /// 这张照片在本机时的 localIdentifier（优先用本机缩略图）
+  var localIdentifier: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> CloudAsset? {
+    let id = pigeonVar_list[0] as! String
+    let mediaType = pigeonVar_list[1] as! String
+    let takenAtMs = pigeonVar_list[2] as! Int64
+    let durationMs: Int64? = nilOrValue(pigeonVar_list[3])
+    let thumbUrl: String? = nilOrValue(pigeonVar_list[4])
+    let thumbhash: String? = nilOrValue(pigeonVar_list[5])
+    let localIdentifier: String? = nilOrValue(pigeonVar_list[6])
+
+    return CloudAsset(
+      id: id,
+      mediaType: mediaType,
+      takenAtMs: takenAtMs,
+      durationMs: durationMs,
+      thumbUrl: thumbUrl,
+      thumbhash: thumbhash,
+      localIdentifier: localIdentifier
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      mediaType,
+      takenAtMs,
+      durationMs,
+      thumbUrl,
+      thumbhash,
+      localIdentifier,
+    ]
+  }
+  static func == (lhs: CloudAsset, rhs: CloudAsset) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.mediaType, rhs.mediaType) && NativePigeonInternal.deepEquals(lhs.takenAtMs, rhs.takenAtMs) && NativePigeonInternal.deepEquals(lhs.durationMs, rhs.durationMs) && NativePigeonInternal.deepEquals(lhs.thumbUrl, rhs.thumbUrl) && NativePigeonInternal.deepEquals(lhs.thumbhash, rhs.thumbhash) && NativePigeonInternal.deepEquals(lhs.localIdentifier, rhs.localIdentifier)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("CloudAsset")
+    NativePigeonInternal.deepHash(value: id, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: mediaType, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: takenAtMs, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: durationMs, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: thumbUrl, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: thumbhash, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: localIdentifier, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "CloudAsset(id: \(String(describing: id)), mediaType: \(String(describing: mediaType)), takenAtMs: \(String(describing: takenAtMs)), durationMs: \(String(describing: durationMs)), thumbUrl: \(String(describing: thumbUrl)), thumbhash: \(String(describing: thumbhash)), localIdentifier: \(String(describing: localIdentifier)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct CloudAssetPage: Hashable, CustomStringConvertible {
+  var items: [CloudAsset]
+  var nextCursor: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> CloudAssetPage? {
+    let items = pigeonVar_list[0] as! [CloudAsset]
+    let nextCursor: String? = nilOrValue(pigeonVar_list[1])
+
+    return CloudAssetPage(
+      items: items,
+      nextCursor: nextCursor
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      items,
+      nextCursor,
+    ]
+  }
+  static func == (lhs: CloudAssetPage, rhs: CloudAssetPage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.items, rhs.items) && NativePigeonInternal.deepEquals(lhs.nextCursor, rhs.nextCursor)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("CloudAssetPage")
+    NativePigeonInternal.deepHash(value: items, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: nextCursor, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "CloudAssetPage(items: \(String(describing: items)), nextCursor: \(String(describing: nextCursor)))"
   }
 }
 
@@ -1023,6 +1133,10 @@ private class NativePigeonCodecReader: FlutterStandardReader {
     case 143:
       return CloudAlbum.fromList(self.readValue() as! [Any?])
     case 144:
+      return CloudAsset.fromList(self.readValue() as! [Any?])
+    case 145:
+      return CloudAssetPage.fromList(self.readValue() as! [Any?])
+    case 146:
       return AlbumInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1077,8 +1191,14 @@ private class NativePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? CloudAlbum {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? AlbumInfo {
+    } else if let value = value as? CloudAsset {
       super.writeByte(144)
+      super.writeValue(value.toList())
+    } else if let value = value as? CloudAssetPage {
+      super.writeByte(145)
+      super.writeValue(value.toList())
+    } else if let value = value as? AlbumInfo {
+      super.writeByte(146)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1207,8 +1327,8 @@ protocol BackupApi {
   /// 取消勾选（还没加入相册的）：albumId 为 null 时取消备份（还没开始上传的不再上传，正在上传的让它传完）；
   /// 否则不再加入这个相册，没有别的待加入相册时取消备份。返回改动的数量
   func cancel(ids: [String], albumId: String?) async throws -> Int64
-  /// 从相册移除已加入的照片（照片仍在服务端的照片库中）。返回移除的数量
-  func removeFromAlbum(ids: [String], albumId: String) async throws -> Int64
+  /// 要加入这个相册、还没加入的（等待上传、上传中、失败），相册页显示在最前面
+  func albumPending(albumId: String) async throws -> [GridItem]
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1394,16 +1514,15 @@ class BackupApiSetup {
     } else {
       cancelChannel.setMessageHandler(nil)
     }
-    /// 从相册移除已加入的照片（照片仍在服务端的照片库中）。返回移除的数量
-    let removeFromAlbumChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.removeFromAlbum\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// 要加入这个相册、还没加入的（等待上传、上传中、失败），相册页显示在最前面
+    let albumPendingChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.albumPending\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      removeFromAlbumChannel.setMessageHandler { message, reply in
+      albumPendingChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let idsArg = args[0] as! [String]
-        let albumIdArg = args[1] as! String
+        let albumIdArg = args[0] as! String
         Task { @MainActor in
           do {
-            let result = try await api.removeFromAlbum(ids: idsArg, albumId: albumIdArg)
+            let result = try await api.albumPending(albumId: albumIdArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1411,7 +1530,7 @@ class BackupApiSetup {
         }
       }
     } else {
-      removeFromAlbumChannel.setMessageHandler(nil)
+      albumPendingChannel.setMessageHandler(nil)
     }
   }
 }
@@ -1421,8 +1540,12 @@ class BackupApiSetup {
 protocol CloudApi {
   func albums() async throws -> [CloudAlbum]
   func createAlbum(title: String) async throws -> CloudAlbum
-  /// 相册中全部照片的服务端 ID（勾选状态，含在 Web 端加入的）。相册不存在时抛出 not_found
+  /// 相册中全部照片的服务端 ID（添加照片时标出已在相册中的，含在 Web 端加入的）。相册不存在时抛出 not_found
   func albumAssetIds(albumId: String) async throws -> [String]
+  /// 相册内容的一页（cursor 为 null 时第一页）。相册不存在时抛出 not_found
+  func albumAssets(albumId: String, cursor: String?) async throws -> CloudAssetPage
+  /// 从相册移除（照片仍在服务端）。返回移除的数量
+  func removeAssets(albumId: String, assetIds: [String]) async throws -> Int64
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1463,7 +1586,7 @@ class CloudApiSetup {
     } else {
       createAlbumChannel.setMessageHandler(nil)
     }
-    /// 相册中全部照片的服务端 ID（勾选状态，含在 Web 端加入的）。相册不存在时抛出 not_found
+    /// 相册中全部照片的服务端 ID（添加照片时标出已在相册中的，含在 Web 端加入的）。相册不存在时抛出 not_found
     let albumAssetIdsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.albumAssetIds\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       albumAssetIdsChannel.setMessageHandler { message, reply in
@@ -1480,6 +1603,44 @@ class CloudApiSetup {
       }
     } else {
       albumAssetIdsChannel.setMessageHandler(nil)
+    }
+    /// 相册内容的一页（cursor 为 null 时第一页）。相册不存在时抛出 not_found
+    let albumAssetsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.albumAssets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      albumAssetsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let albumIdArg = args[0] as! String
+        let cursorArg: String? = nilOrValue(args[1])
+        Task { @MainActor in
+          do {
+            let result = try await api.albumAssets(albumId: albumIdArg, cursor: cursorArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      albumAssetsChannel.setMessageHandler(nil)
+    }
+    /// 从相册移除（照片仍在服务端）。返回移除的数量
+    let removeAssetsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.removeAssets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      removeAssetsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let albumIdArg = args[0] as! String
+        let assetIdsArg = args[1] as! [String]
+        Task { @MainActor in
+          do {
+            let result = try await api.removeAssets(albumId: albumIdArg, assetIds: assetIdsArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      removeAssetsChannel.setMessageHandler(nil)
     }
   }
 }

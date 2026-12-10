@@ -1,8 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'backup/backup_page.dart';
-import 'cloud/cloud_page.dart';
+import 'albums/albums_page.dart';
 import 'common/theme.dart';
 import 'login/login_page.dart';
 import 'native/bridge.dart';
@@ -53,7 +52,7 @@ class _RootState extends ConsumerState<_Root> {
   }
 }
 
-/// 三个标签页，各自有导航栈：进入下一级页面时标签栏还在（与 iOS 原生一致）
+/// 两个标签页：相册与设置，各自有导航栈：进入下一级页面时标签栏还在（与 iOS 原生一致）
 class _Home extends StatelessWidget {
   const _Home();
 
@@ -63,14 +62,9 @@ class _Home extends StatelessWidget {
       tabBar: CupertinoTabBar(
         items: const [
           BottomNavigationBarItem(
-            icon: Icon(CupertinoIcons.cloud_upload),
-            activeIcon: Icon(CupertinoIcons.cloud_upload_fill),
-            label: '备份',
-          ),
-          BottomNavigationBarItem(
             icon: Icon(CupertinoIcons.photo_on_rectangle),
             activeIcon: Icon(CupertinoIcons.photo_fill_on_rectangle_fill),
-            label: '云端',
+            label: '相册',
           ),
           BottomNavigationBarItem(
             icon: Icon(CupertinoIcons.gear),
@@ -81,10 +75,9 @@ class _Home extends StatelessWidget {
       ),
       tabBuilder: (context, index) => CupertinoTabView(
         // 下一级页面的返回按钮显示这个标题（“‹ 设置”）
-        defaultTitle: const ['备份', '云端', '设置'][index],
+        defaultTitle: const ['相册', '设置'][index],
         builder: (context) => switch (index) {
-          0 => const BackupPage(),
-          1 => const CloudPage(),
+          0 => const AlbumsPage(),
           _ => const SettingsPage(),
         },
       ),

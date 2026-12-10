@@ -496,6 +496,31 @@ public final class BackupStore: Sendable {
         }
     }
 
+    /// 要加入相册 `albumID`、还没加入的（等待上传、上传中、失败），新拍的在前
+    public func pendingItems(albumID: String) throws -> [BackupItem] {
+        try database.read { db in
+            try BackupItem.filter(sql: "',' || albumIDs || ',' LIKE ?", arguments: ["%,\(albumID),%"])
+                .order(Column("createdAt").desc).fetchAll(db)
+        }
+    }
+
+    /// 服务端 Asset ID 对应的本机照片（相册页优先用本机缩略图）
+    public func localIdentifiers(forAssetIDs assetIDs: [String]) throws -> [String: String] {
+        try database.read { db in
+            var result: [String: String] = [:]
+            for item in try BackupItem.filter(assetIDs.contains(Column("serverAssetID"))).fetchAll(db) {
+                if let id = item.serverAssetID { result[id] = item.localIdentifier }
+            }
+            return result
+        }
+    }
+
+    /// 从相册移除（按服务端 ID）后：本机记录不再算作这个相册的成员
+    public func leaveAlbum(_ albumID: String, assetIDs: [String], now: Date) throws {
+        let ids = Array(try localIdentifiers(forAssetIDs: assetIDs).values)
+        try leaveAlbum(albumID, from: ids, now: now)
+    }
+
     /// 清空所有记录（退出登录、换服务器时）
     public func removeAll() throws {
         _ = try database.write { db in try BackupItem.deleteAll(db) }

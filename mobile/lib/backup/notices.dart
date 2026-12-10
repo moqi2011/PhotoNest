@@ -7,10 +7,17 @@ import '../state.dart';
 import 'details_page.dart';
 
 /// 备份页顶部的提醒：相册权限、上一轮的错误
-List<Widget> backupNotices(BuildContext context, WidgetRef ref, BackupSnapshot s, PhotoAuthorization? authorization) {
+List<Widget> backupNotices(
+  BuildContext context,
+  WidgetRef ref,
+  BackupSnapshot? s,
+  PhotoAuthorization? authorization, {
+  bool permission = true,
+  bool errors = true,
+}) {
   final native = ref.read(nativeProvider);
   final notices = <Widget>[];
-  switch (authorization) {
+  switch (permission ? authorization : PhotoAuthorization.authorized) {
     case PhotoAuthorization.notDetermined:
       notices.add(
         NoticeCard(
@@ -41,7 +48,7 @@ List<Widget> backupNotices(BuildContext context, WidgetRef ref, BackupSnapshot s
     case PhotoAuthorization.authorized || null:
       break;
   }
-  if (s.lastError != null && !s.isRunning) {
+  if (errors && s != null && s.lastError != null && !s.isRunning) {
     notices.add(
       NoticeCard(
         icon: CupertinoIcons.exclamationmark_triangle_fill,

@@ -35,8 +35,6 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     /// 前台备份时屏幕不自动锁定
     public var keepScreenOn = false
     public var scope = BackupScope.all
-    /// 备份页当前的目标云端相册；"" 表示只备份到照片库，nil 表示还没选
-    public var currentAlbumID: String?
 
     public init() {}
 
@@ -49,6 +47,5 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         pauseOnLowPower = try container.decodeIfPresent(Bool.self, forKey: .pauseOnLowPower) ?? defaults.pauseOnLowPower
         keepScreenOn = try container.decodeIfPresent(Bool.self, forKey: .keepScreenOn) ?? defaults.keepScreenOn
         scope = try container.decodeIfPresent(BackupScope.self, forKey: .scope) ?? defaults.scope
-        currentAlbumID = try container.decodeIfPresent(String.self, forKey: .currentAlbumID)
     }
 }

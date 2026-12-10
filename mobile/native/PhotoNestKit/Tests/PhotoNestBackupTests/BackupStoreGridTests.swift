@@ -97,8 +97,14 @@ struct BackupStoreGridTests {
         try store.queue(["c"], albumID: "A", now: now)
         try store.clearAlbum("A", from: ["c"], now: now)
         #expect(try store.item("c")?.joinedAlbumIDList == ["A"])
-        try store.leaveAlbum("A", from: ["c"], now: now)
+        try store.leaveAlbum("A", assetIDs: ["s-c"], now: now)
         #expect(try store.item("c")?.joinedAlbumIDs == "")
+
+        // 相册页：还没加入的，按相册
+        try store.queue(["a"], albumID: "AB", now: now)
+        #expect(try store.pendingItems(albumID: "B").map(\.localIdentifier) == ["b"])
+        #expect(try store.pendingItems(albumID: "AB").map(\.localIdentifier) == ["a"])
+        #expect(try store.localIdentifiers(forAssetIDs: ["s-c", "x"]) == ["s-c": "c"])
     }
 
     @Test("旧版本（v1）的数据库升级后记录保留，失败的仍算选中")
