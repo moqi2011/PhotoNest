@@ -25,7 +25,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   final _topIndex = ValueNotifier<int>(0);
 
   static const _spacing = 2.0;
-  static const _headerHeight = 64.0;
+  static const _headerHeight = 80.0;
 
   @override
   void dispose() {
