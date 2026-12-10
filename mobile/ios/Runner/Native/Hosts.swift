@@ -1,6 +1,7 @@
 import Flutter
 import Foundation
 import Photos
+import PhotosUI  // presentLimitedLibraryPicker 在 PhotosUI 中
 import PhotoNestBackup
 import PhotoNestCore
 import UIKit
