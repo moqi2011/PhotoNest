@@ -105,6 +105,9 @@ void main() {
     await tester.pumpAndSettle();
     await openAlbums(tester);
     await tapText(tester, '旅行');
+    // 与图库相同的时间线：上方显示月份与相册名
+    expect(find.byKey(const ValueKey('timeline-month')), findsOneWidget);
+    expect(find.text('旅行 · 11 项'), findsOneWidget);
     // 相册中已有的（在 Web 端加入的）
     expect(find.byKey(const ValueKey('asset-210')), findsOneWidget);
     expect(find.byKey(const ValueKey('asset-200')), findsOneWidget);
@@ -195,7 +198,7 @@ void main() {
     expect(find.byKey(const ValueKey('asset-228')), findsOneWidget);
     expect(find.byKey(const ValueKey('asset-1')), findsNothing);
     expect(find.text('2026年12月'), findsNothing); // 最上面一行是更早的月份
-    expect(find.byKey(const ValueKey('library-month')), findsOneWidget);
+    expect(find.byKey(const ValueKey('timeline-month')), findsOneWidget);
 
     // 往上滚到最早：按页加载，月份变成最早的
     for (var i = 0; i < 10 && find.byKey(const ValueKey('asset-1')).evaluate().isEmpty; i++) {

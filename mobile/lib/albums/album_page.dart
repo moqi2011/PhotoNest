@@ -10,9 +10,10 @@ import '../common/theme.dart';
 import '../native/bridge.dart';
 import '../state.dart';
 import 'add_photos_sheet.dart';
+import '../common/timeline_grid.dart';
 import 'tiles.dart';
 
-/// 一个云端相册：最前面是正要加入、还没传完的本机照片（带上传状态），后面是相册中的照片。
+/// 一个云端相册：与图库相同的时间线（新拍的在最下面），最下面是正要加入、还没传完的本机照片（带上传状态）。
 /// 右上角 ＋ 从底部上拉选择本机照片添加；点一张可以移出相册（还没传完的可以取消）。
 class AlbumPage extends ConsumerWidget {
   const AlbumPage({super.key, required this.albumId, required this.title});
@@ -33,6 +34,9 @@ class AlbumPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final assets = ref.watch(albumAssetsProvider(albumId));
     final pending = ref.watch(albumPendingProvider(albumId)).value ?? const <GridItem>[];
+    final albumCount = ref.watch(
+      cloudAlbumsProvider.select((a) => a.value?.where((x) => x.id == albumId).firstOrNull?.assetCount),
+    );
     // 有照片传完、加入了相册：重新读取相册
     ref.listen(albumPendingProvider(albumId), (previous, next) {
       final before = previous?.value?.length ?? 0;
@@ -44,103 +48,61 @@ class AlbumPage extends ConsumerWidget {
     });
     final state = assets.value;
     final items = state?.items ?? const <CloudAsset>[];
-    // 已加入相册的不再显示在“正在上传”里
+    // 已加入相册的不再显示为“正在加入”
     final shown = {for (final a in items) a.id};
     final uploading = pending.where((p) => p.serverAssetId == null || !shown.contains(p.serverAssetId)).toList();
+    // 还有没加载的页时，总数以相册的数量为准
+    final count = state?.nextCursor == null ? items.length : (albumCount ?? 0).clamp(items.length, 1 << 30);
+    final back = CupertinoNavigationBarBackButton(onPressed: () => Navigator.maybePop(context));
+    final add = CupertinoButton(
+      key: const ValueKey('add-photos'),
+      onPressed: () => _add(context, ref),
+      child: const Icon(CupertinoIcons.add),
+    );
+    Widget message(Widget child) => TimelineGrid(
+      count: 0,
+      assetAt: (_) => null,
+      onNeed: (_) {},
+      dateAt: (_) => null,
+      subtitle: title,
+      onTap: (_, _) {},
+      leading: back,
+      trailing: add,
+      empty: child,
+    );
     return CupertinoPageScaffold(
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (n) {
-          if (n.metrics.extentAfter < 600) ref.read(albumAssetsProvider(albumId).notifier).loadMore();
-          return false;
-        },
-        child: CustomScrollView(
-          slivers: [
-            CupertinoSliverNavigationBar(
-              largeTitle: Text(title),
-              trailing: CupertinoButton(
-                key: const ValueKey('add-photos'),
-                padding: EdgeInsets.zero,
-                onPressed: () => _add(context, ref),
-                child: const Icon(CupertinoIcons.add),
-              ),
-            ),
-            CupertinoSliverRefreshControl(
-              onRefresh: () {
-                ref.invalidate(albumPendingProvider(albumId));
-                return ref.refresh(albumAssetsProvider(albumId).future);
-              },
-            ),
-            if (assets.hasError && state == null)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: EmptyState(
-                  icon: CupertinoIcons.exclamationmark_triangle,
-                  title: '读取相册失败',
-                  message: errorText(assets.error!),
-                ),
-              )
-            else if (state == null)
-              const SliverFillRemaining(hasScrollBody: false, child: Center(child: CupertinoActivityIndicator()))
-            else if (items.isEmpty && uploading.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const EmptyState(
-                      icon: CupertinoIcons.photo_on_rectangle,
-                      title: '相册是空的',
-                      message: '把手机里的照片添加进来，会在后台上传。',
-                    ),
-                    CupertinoButton.filled(onPressed: () => _add(context, ref), child: const Text('添加照片')),
-                  ],
-                ),
-              )
-            else ...[
-              if (uploading.isNotEmpty) ...[
-                _header(context, '正在加入 ${uploading.length} 项'),
-                _grid(uploading.length, (i) => _PendingCell(item: uploading[i], albumId: albumId)),
-                if (items.isNotEmpty) _header(context, '${items.length}${state.nextCursor == null ? '' : '+'} 项'),
-              ],
-              _grid(items.length, (i) => _AssetCell(asset: items[i], albumId: albumId)),
-              if (state.loadingMore)
-                const SliverToBoxAdapter(
-                  child: Padding(padding: EdgeInsets.all(16), child: CupertinoActivityIndicator()),
-                ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            ],
-          ],
+      child: switch (state) {
+        null when assets.hasError => message(
+          EmptyState(icon: CupertinoIcons.exclamationmark_triangle, title: '读取相册失败', message: errorText(assets.error!)),
         ),
-      ),
+        null => message(const Center(child: CupertinoActivityIndicator())),
+        _ when count == 0 && uploading.isEmpty => message(
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const EmptyState(icon: CupertinoIcons.photo_on_rectangle, title: '相册是空的', message: '把手机里的照片添加进来，会在后台上传。'),
+              CupertinoButton.filled(onPressed: () => _add(context, ref), child: const Text('添加照片')),
+            ],
+          ),
+        ),
+        _ => TimelineGrid(
+          count: count,
+          assetAt: (i) => i < items.length ? items[i] : null,
+          onNeed: (_) => ref.read(albumAssetsProvider(albumId).notifier).loadMore(),
+          dateAt: (i) => i < items.length ? DateTime.fromMillisecondsSinceEpoch(items[i].takenAtMs) : null,
+          subtitle: [title, '$count 项', if (uploading.isNotEmpty) '正在加入 ${uploading.length} 项'].join(' · '),
+          onTap: (context, asset) => _removeSheet(context, ref, asset),
+          leading: back,
+          trailing: add,
+          pendingCount: uploading.length,
+          pendingBuilder: (context, i) => _PendingCell(item: uploading[i], albumId: albumId),
+        ),
+      },
     );
   }
 
-  Widget _header(BuildContext context, String text) => SliverToBoxAdapter(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-      child: Text(text, style: TextStyle(fontSize: 13, color: context.secondaryLabel)),
-    ),
-  );
-
-  Widget _grid(int count, Widget Function(int) builder) => SliverGrid.builder(
-    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-      maxCrossAxisExtent: 100,
-      mainAxisSpacing: 2,
-      crossAxisSpacing: 2,
-    ),
-    itemCount: count,
-    itemBuilder: (_, i) => builder(i),
-  );
-}
-
-/// 相册中的一张：点开可以移出相册
-class _AssetCell extends ConsumerWidget {
-  const _AssetCell({required this.asset, required this.albumId});
-
-  final CloudAsset asset;
-  final String albumId;
-
-  Future<void> _actions(BuildContext context, WidgetRef ref) async {
+  /// 点一张：拍摄时间，可以移出相册
+  Future<void> _removeSheet(BuildContext context, WidgetRef ref, CloudAsset asset) async {
     unawaited(HapticFeedback.selectionClick());
     final remove = await showCupertinoModalPopup<bool>(
       context: context,
@@ -166,24 +128,6 @@ class _AssetCell extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) showToast(context, '移除失败：${errorText(error)}', icon: CupertinoIcons.xmark);
     }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return GestureDetector(
-      onTap: () => _actions(context, ref),
-      child: Stack(
-        key: ValueKey(asset.id),
-        fit: StackFit.expand,
-        children: [
-          CloudThumbnail(localIdentifier: asset.localIdentifier, url: asset.thumbUrl),
-          if (asset.mediaType == 'video')
-            const Positioned(left: 5, bottom: 4, child: Shadowed(CupertinoIcons.videocam_fill, size: 16)),
-          if (asset.mediaType == 'live_photo')
-            const Positioned(left: 5, top: 4, child: Shadowed(CupertinoIcons.circle_grid_hex, size: 15)),
-        ],
-      ),
-    );
   }
 }
 
