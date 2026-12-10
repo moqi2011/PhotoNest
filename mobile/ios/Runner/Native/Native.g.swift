@@ -197,6 +197,19 @@ enum BackupPhase: Int, CaseIterable {
   case paused = 5
 }
 
+/// 相册网格里每一项的备份状态
+enum ItemBackupState: Int, CaseIterable {
+  case pending = 0
+  /// 正在核对、导出或上传
+  case inFlight = 1
+  case done = 2
+  case failed = 3
+  /// 服务端已彻底删除，不再上传
+  case skipped = 4
+  /// 用户选了“不备份”
+  case excluded = 5
+}
+
 enum PhotoAuthorization: Int, CaseIterable {
   case notDetermined = 0
   case denied = 1
@@ -308,12 +321,15 @@ struct LoginRequest: Hashable, CustomStringConvertible {
 
 /// Generated class from Pigeon that represents data sent in messages.
 struct BackupCounts: Hashable, CustomStringConvertible {
+  /// 要备份的项目数（不含“不备份”的）
   var total: Int64
   var done: Int64
   var skipped: Int64
   var pending: Int64
   var inFlight: Int64
   var failed: Int64
+  /// 用户选了“不备份”的（不计入 total 与其他各项）
+  var excluded: Int64
   var doneBytes: Int64
 
 
@@ -325,7 +341,8 @@ struct BackupCounts: Hashable, CustomStringConvertible {
     let pending = pigeonVar_list[3] as! Int64
     let inFlight = pigeonVar_list[4] as! Int64
     let failed = pigeonVar_list[5] as! Int64
-    let doneBytes = pigeonVar_list[6] as! Int64
+    let excluded = pigeonVar_list[6] as! Int64
+    let doneBytes = pigeonVar_list[7] as! Int64
 
     return BackupCounts(
       total: total,
@@ -334,6 +351,7 @@ struct BackupCounts: Hashable, CustomStringConvertible {
       pending: pending,
       inFlight: inFlight,
       failed: failed,
+      excluded: excluded,
       doneBytes: doneBytes
     )
   }
@@ -345,6 +363,7 @@ struct BackupCounts: Hashable, CustomStringConvertible {
       pending,
       inFlight,
       failed,
+      excluded,
       doneBytes,
     ]
   }
@@ -352,7 +371,7 @@ struct BackupCounts: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.total, rhs.total) && NativePigeonInternal.deepEquals(lhs.done, rhs.done) && NativePigeonInternal.deepEquals(lhs.skipped, rhs.skipped) && NativePigeonInternal.deepEquals(lhs.pending, rhs.pending) && NativePigeonInternal.deepEquals(lhs.inFlight, rhs.inFlight) && NativePigeonInternal.deepEquals(lhs.failed, rhs.failed) && NativePigeonInternal.deepEquals(lhs.doneBytes, rhs.doneBytes)
+    return NativePigeonInternal.deepEquals(lhs.total, rhs.total) && NativePigeonInternal.deepEquals(lhs.done, rhs.done) && NativePigeonInternal.deepEquals(lhs.skipped, rhs.skipped) && NativePigeonInternal.deepEquals(lhs.pending, rhs.pending) && NativePigeonInternal.deepEquals(lhs.inFlight, rhs.inFlight) && NativePigeonInternal.deepEquals(lhs.failed, rhs.failed) && NativePigeonInternal.deepEquals(lhs.excluded, rhs.excluded) && NativePigeonInternal.deepEquals(lhs.doneBytes, rhs.doneBytes)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -363,21 +382,25 @@ struct BackupCounts: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: pending, hasher: &hasher)
     NativePigeonInternal.deepHash(value: inFlight, hasher: &hasher)
     NativePigeonInternal.deepHash(value: failed, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: excluded, hasher: &hasher)
     NativePigeonInternal.deepHash(value: doneBytes, hasher: &hasher)
   }
 
   public var description: String {
-    return "BackupCounts(total: \(String(describing: total)), done: \(String(describing: done)), skipped: \(String(describing: skipped)), pending: \(String(describing: pending)), inFlight: \(String(describing: inFlight)), failed: \(String(describing: failed)), doneBytes: \(String(describing: doneBytes)))"
+    return "BackupCounts(total: \(String(describing: total)), done: \(String(describing: done)), skipped: \(String(describing: skipped)), pending: \(String(describing: pending)), inFlight: \(String(describing: inFlight)), failed: \(String(describing: failed)), excluded: \(String(describing: excluded)), doneBytes: \(String(describing: doneBytes)))"
   }
 }
 
 /// Generated class from Pigeon that represents data sent in messages.
 struct UploadProgress: Hashable, CustomStringConvertible {
+  /// 上传会话 ID
   var id: String
   var title: String
   var chunksDone: Int64
   var chunksTotal: Int64
   var bytes: Int64? = nil
+  /// 对应的照片（相册网格里显示上传进度）
+  var localIdentifier: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -387,13 +410,15 @@ struct UploadProgress: Hashable, CustomStringConvertible {
     let chunksDone = pigeonVar_list[2] as! Int64
     let chunksTotal = pigeonVar_list[3] as! Int64
     let bytes: Int64? = nilOrValue(pigeonVar_list[4])
+    let localIdentifier: String? = nilOrValue(pigeonVar_list[5])
 
     return UploadProgress(
       id: id,
       title: title,
       chunksDone: chunksDone,
       chunksTotal: chunksTotal,
-      bytes: bytes
+      bytes: bytes,
+      localIdentifier: localIdentifier
     )
   }
   func toList() -> [Any?] {
@@ -403,13 +428,14 @@ struct UploadProgress: Hashable, CustomStringConvertible {
       chunksDone,
       chunksTotal,
       bytes,
+      localIdentifier,
     ]
   }
   static func == (lhs: UploadProgress, rhs: UploadProgress) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.title, rhs.title) && NativePigeonInternal.deepEquals(lhs.chunksDone, rhs.chunksDone) && NativePigeonInternal.deepEquals(lhs.chunksTotal, rhs.chunksTotal) && NativePigeonInternal.deepEquals(lhs.bytes, rhs.bytes)
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.title, rhs.title) && NativePigeonInternal.deepEquals(lhs.chunksDone, rhs.chunksDone) && NativePigeonInternal.deepEquals(lhs.chunksTotal, rhs.chunksTotal) && NativePigeonInternal.deepEquals(lhs.bytes, rhs.bytes) && NativePigeonInternal.deepEquals(lhs.localIdentifier, rhs.localIdentifier)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -419,10 +445,11 @@ struct UploadProgress: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: chunksDone, hasher: &hasher)
     NativePigeonInternal.deepHash(value: chunksTotal, hasher: &hasher)
     NativePigeonInternal.deepHash(value: bytes, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: localIdentifier, hasher: &hasher)
   }
 
   public var description: String {
-    return "UploadProgress(id: \(String(describing: id)), title: \(String(describing: title)), chunksDone: \(String(describing: chunksDone)), chunksTotal: \(String(describing: chunksTotal)), bytes: \(String(describing: bytes)))"
+    return "UploadProgress(id: \(String(describing: id)), title: \(String(describing: title)), chunksDone: \(String(describing: chunksDone)), chunksTotal: \(String(describing: chunksTotal)), bytes: \(String(describing: bytes)), localIdentifier: \(String(describing: localIdentifier)))"
   }
 }
 
@@ -703,6 +730,111 @@ struct FailedItem: Hashable, CustomStringConvertible {
   }
 }
 
+/// 相册网格的一项（本地数据库中的记录，即备份范围内的照片与视频）
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct GridItem: Hashable, CustomStringConvertible {
+  /// PHAsset.localIdentifier
+  var id: String
+  /// photo / video / live_photo
+  var mediaType: String
+  var createdAtMs: Int64? = nil
+  var isLive: Bool
+  var state: ItemBackupState
+  /// 失败原因
+  var error: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> GridItem? {
+    let id = pigeonVar_list[0] as! String
+    let mediaType = pigeonVar_list[1] as! String
+    let createdAtMs: Int64? = nilOrValue(pigeonVar_list[2])
+    let isLive = pigeonVar_list[3] as! Bool
+    let state = pigeonVar_list[4] as! ItemBackupState
+    let error: String? = nilOrValue(pigeonVar_list[5])
+
+    return GridItem(
+      id: id,
+      mediaType: mediaType,
+      createdAtMs: createdAtMs,
+      isLive: isLive,
+      state: state,
+      error: error
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      mediaType,
+      createdAtMs,
+      isLive,
+      state,
+      error,
+    ]
+  }
+  static func == (lhs: GridItem, rhs: GridItem) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.mediaType, rhs.mediaType) && NativePigeonInternal.deepEquals(lhs.createdAtMs, rhs.createdAtMs) && NativePigeonInternal.deepEquals(lhs.isLive, rhs.isLive) && NativePigeonInternal.deepEquals(lhs.state, rhs.state) && NativePigeonInternal.deepEquals(lhs.error, rhs.error)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("GridItem")
+    NativePigeonInternal.deepHash(value: id, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: mediaType, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: createdAtMs, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: isLive, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: state, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: error, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "GridItem(id: \(String(describing: id)), mediaType: \(String(describing: mediaType)), createdAtMs: \(String(describing: createdAtMs)), isLive: \(String(describing: isLive)), state: \(String(describing: state)), error: \(String(describing: error)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct GridPage: Hashable, CustomStringConvertible {
+  var total: Int64
+  var items: [GridItem]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> GridPage? {
+    let total = pigeonVar_list[0] as! Int64
+    let items = pigeonVar_list[1] as! [GridItem]
+
+    return GridPage(
+      total: total,
+      items: items
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      total,
+      items,
+    ]
+  }
+  static func == (lhs: GridPage, rhs: GridPage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.total, rhs.total) && NativePigeonInternal.deepEquals(lhs.items, rhs.items)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("GridPage")
+    NativePigeonInternal.deepHash(value: total, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: items, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "GridPage(total: \(String(describing: total)), items: \(String(describing: items)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct AlbumInfo: Hashable, CustomStringConvertible {
   var id: String
@@ -771,28 +903,38 @@ private class NativePigeonCodecReader: FlutterStandardReader {
     case 130:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PhotoAuthorization(rawValue: enumResultAsInt)
+        return ItemBackupState(rawValue: enumResultAsInt)
       }
       return nil
     case 131:
-      return SessionInfo.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PhotoAuthorization(rawValue: enumResultAsInt)
+      }
+      return nil
     case 132:
-      return LoginRequest.fromList(self.readValue() as! [Any?])
+      return SessionInfo.fromList(self.readValue() as! [Any?])
     case 133:
-      return BackupCounts.fromList(self.readValue() as! [Any?])
+      return LoginRequest.fromList(self.readValue() as! [Any?])
     case 134:
-      return UploadProgress.fromList(self.readValue() as! [Any?])
+      return BackupCounts.fromList(self.readValue() as! [Any?])
     case 135:
-      return ScanCounts.fromList(self.readValue() as! [Any?])
+      return UploadProgress.fromList(self.readValue() as! [Any?])
     case 136:
-      return BackupSnapshot.fromList(self.readValue() as! [Any?])
+      return ScanCounts.fromList(self.readValue() as! [Any?])
     case 137:
-      return BackupScopeData.fromList(self.readValue() as! [Any?])
+      return BackupSnapshot.fromList(self.readValue() as! [Any?])
     case 138:
-      return BackupSettingsData.fromList(self.readValue() as! [Any?])
+      return BackupScopeData.fromList(self.readValue() as! [Any?])
     case 139:
-      return FailedItem.fromList(self.readValue() as! [Any?])
+      return BackupSettingsData.fromList(self.readValue() as! [Any?])
     case 140:
+      return FailedItem.fromList(self.readValue() as! [Any?])
+    case 141:
+      return GridItem.fromList(self.readValue() as! [Any?])
+    case 142:
+      return GridPage.fromList(self.readValue() as! [Any?])
+    case 143:
       return AlbumInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -805,38 +947,47 @@ private class NativePigeonCodecWriter: FlutterStandardWriter {
     if let value = value as? BackupPhase {
       super.writeByte(129)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PhotoAuthorization {
+    } else if let value = value as? ItemBackupState {
       super.writeByte(130)
       super.writeValue(value.rawValue)
-    } else if let value = value as? SessionInfo {
+    } else if let value = value as? PhotoAuthorization {
       super.writeByte(131)
-      super.writeValue(value.toList())
-    } else if let value = value as? LoginRequest {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? SessionInfo {
       super.writeByte(132)
       super.writeValue(value.toList())
-    } else if let value = value as? BackupCounts {
+    } else if let value = value as? LoginRequest {
       super.writeByte(133)
       super.writeValue(value.toList())
-    } else if let value = value as? UploadProgress {
+    } else if let value = value as? BackupCounts {
       super.writeByte(134)
       super.writeValue(value.toList())
-    } else if let value = value as? ScanCounts {
+    } else if let value = value as? UploadProgress {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? BackupSnapshot {
+    } else if let value = value as? ScanCounts {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? BackupScopeData {
+    } else if let value = value as? BackupSnapshot {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? BackupSettingsData {
+    } else if let value = value as? BackupScopeData {
       super.writeByte(138)
       super.writeValue(value.toList())
-    } else if let value = value as? FailedItem {
+    } else if let value = value as? BackupSettingsData {
       super.writeByte(139)
       super.writeValue(value.toList())
-    } else if let value = value as? AlbumInfo {
+    } else if let value = value as? FailedItem {
       super.writeByte(140)
+      super.writeValue(value.toList())
+    } else if let value = value as? GridItem {
+      super.writeByte(141)
+      super.writeValue(value.toList())
+    } else if let value = value as? GridPage {
+      super.writeByte(142)
+      super.writeValue(value.toList())
+    } else if let value = value as? AlbumInfo {
+      super.writeByte(143)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -957,6 +1108,12 @@ protocol BackupApi {
   /// 返回重新排队的数量，并开始备份
   func retryFailed() async throws -> Int64
   func resetLocalRecords() async throws
+  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
+  func items(offset: Int64, limit: Int64) async throws -> GridPage
+  /// “立即备份”：恢复“不备份”的、失败的立即重试，并排到最前面，然后开始备份。返回要处理的数量（已备份的不算）
+  func backUpNow(ids: [String]) async throws -> Int64
+  /// “不备份” / 恢复备份，返回改动的数量（已备份的不会设为不备份）
+  func setExcluded(ids: [String], excluded: Bool) async throws -> Int64
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1082,6 +1239,62 @@ class BackupApiSetup {
       }
     } else {
       resetLocalRecordsChannel.setMessageHandler(nil)
+    }
+    /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
+    let itemsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.items\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      itemsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let offsetArg = args[0] as! Int64
+        let limitArg = args[1] as! Int64
+        Task { @MainActor in
+          do {
+            let result = try await api.items(offset: offsetArg, limit: limitArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      itemsChannel.setMessageHandler(nil)
+    }
+    /// “立即备份”：恢复“不备份”的、失败的立即重试，并排到最前面，然后开始备份。返回要处理的数量（已备份的不算）
+    let backUpNowChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.backUpNow\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      backUpNowChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let idsArg = args[0] as! [String]
+        Task { @MainActor in
+          do {
+            let result = try await api.backUpNow(ids: idsArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      backUpNowChannel.setMessageHandler(nil)
+    }
+    /// “不备份” / 恢复备份，返回改动的数量（已备份的不会设为不备份）
+    let setExcludedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.setExcluded\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setExcludedChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let idsArg = args[0] as! [String]
+        let excludedArg = args[1] as! Bool
+        Task { @MainActor in
+          do {
+            let result = try await api.setExcluded(ids: idsArg, excluded: excludedArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      setExcludedChannel.setMessageHandler(nil)
     }
   }
 }

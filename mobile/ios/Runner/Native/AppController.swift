@@ -182,6 +182,24 @@ final class AppController {
         return count
     }
 
+    /// 相册网格的“立即备份”：排到最前面并开始备份
+    func backUpNow(_ ids: [String]) async -> Int {
+        let count = (try? services.store.prioritize(ids, now: Date())) ?? 0
+        await services.log.write("立即备份 \(ids.count) 项（需要上传 \(count) 项）")
+        startBackup()
+        await publish()
+        return count
+    }
+
+    /// 相册网格的“不备份” / 恢复备份。正在上传的让它传完
+    func setExcluded(_ ids: [String], _ excluded: Bool) async -> Int {
+        let changed = (try? services.store.setExcluded(ids, excluded, now: Date())) ?? 0
+        await services.log.write(excluded ? "不备份 \(changed) 项" : "恢复备份 \(changed) 项")
+        await publish()
+        if !excluded, changed > 0, settings.autoBackup { startBackup() }
+        return changed
+    }
+
     /// 清空本地备份记录，下次备份时重新与服务端核对
     func resetLocalRecords() async {
         await services.engine.stop()
@@ -255,12 +273,12 @@ extension BackupSnapshot {
             counts: BackupCounts(
                 total: Int64(summary.total), done: Int64(summary.done), skipped: Int64(summary.skipped),
                 pending: Int64(summary.pending), inFlight: Int64(summary.inFlight), failed: Int64(summary.failed),
-                doneBytes: summary.doneBytes),
+                excluded: Int64(summary.excluded), doneBytes: summary.doneBytes),
             uploads: uploads.map { upload in
                 let progress = upload.progress
                 return UploadProgress(
                     id: upload.id, title: upload.label, chunksDone: Int64(progress.done),
-                    chunksTotal: Int64(progress.total), bytes: upload.bytes)
+                    chunksTotal: Int64(progress.total), bytes: upload.bytes, localIdentifier: upload.localIdentifier)
             },
             lastScan: status.lastScan.map {
                 ScanCounts(added: Int64($0.added), modified: Int64($0.modified), removed: Int64($0.removed))

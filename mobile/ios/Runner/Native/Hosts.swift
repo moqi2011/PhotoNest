@@ -100,6 +100,43 @@ final class BackupHost: BackupApi {
     func resetLocalRecords() async throws {
         await controller.resetLocalRecords()
     }
+
+    func items(offset: Int64, limit: Int64) async throws -> GridPage {
+        let store = AppServices.shared.store
+        let total = (try? store.count()) ?? 0
+        let rows = (try? store.page(offset: Int(offset), limit: Int(limit))) ?? []
+        return GridPage(total: Int64(total), items: rows.map(GridItem.init))
+    }
+
+    func backUpNow(ids: [String]) async throws -> Int64 {
+        Int64(await controller.backUpNow(ids))
+    }
+
+    func setExcluded(ids: [String], excluded: Bool) async throws -> Int64 {
+        Int64(await controller.setExcluded(ids, excluded))
+    }
+}
+
+extension GridItem {
+    init(_ item: BackupItem) {
+        let state: ItemBackupState
+        if item.excluded {
+            state = .excluded
+        } else {
+            switch item.state {
+            case .pending: state = .pending
+            case .checking, .exporting, .uploading: state = .inFlight
+            case .done: state = .done
+            case .failed: state = .failed
+            case .skipped: state = .skipped
+            }
+        }
+        self.init(
+            id: item.localIdentifier, mediaType: item.mediaType,
+            createdAtMs: item.createdAt.map { Int64($0.timeIntervalSince1970 * 1000) },
+            isLive: item.mediaType == "live_photo" || item.subtypeList.contains("live"), state: state,
+            error: item.state == .failed ? item.lastError : nil)
+    }
 }
 
 final class LibraryHost: LibraryApi {

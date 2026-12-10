@@ -1,7 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../backup/backup_page.dart';
+import '../backup/details_page.dart';
 import '../backup/format.dart';
 import '../common/group.dart';
 import '../common/theme.dart';

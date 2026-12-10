@@ -95,10 +95,47 @@ class SettingsController extends AsyncNotifier<BackupSettingsData> {
 /// 本机相簿（备份范围页用）；进入页面时重新读取
 final albumsProvider = FutureProvider.autoDispose<List<AlbumInfo>>((ref) => ref.watch(nativeProvider).library.albums());
 
-/// 相簿封面（JPEG），本机没有时为 null
-final thumbnailProvider = FutureProvider.autoDispose.family<Uint8List?, String>(
-  (ref, localIdentifier) => ref.watch(nativeProvider).library.thumbnail(localIdentifier, 120),
-);
+/// 照片缩略图（JPEG），本机没有时为 null。相册网格与相簿封面共用，同一张在滚动回来时不重复读取
+final thumbnailProvider = FutureProvider.autoDispose.family<Uint8List?, String>((ref, localIdentifier) {
+  // 不再显示后保留 30 秒，来回滚动时不重复读取，也不会把整个相册的缩略图都留在内存里
+  final link = ref.keepAlive();
+  Timer? timer;
+  ref.onCancel(() => timer = Timer(const Duration(seconds: 30), link.close));
+  ref.onResume(() => timer?.cancel());
+  ref.onDispose(() => timer?.cancel());
+  return ref.watch(nativeProvider).library.thumbnail(localIdentifier, 240);
+});
+
+/// 相册网格每页的项目数
+const gridPageSize = 120;
+
+/// 网格内容的版本：备份进度里各状态数量或正在上传的照片变了，就重新读取已加载的页（分片进度变化不算）
+final _gridRevisionProvider = Provider<String>((ref) {
+  return ref.watch(
+    snapshotProvider.select((s) {
+      final v = s.value;
+      if (v == null) return '';
+      final c = v.counts;
+      final uploads = v.uploads.map((u) => u.localIdentifier).join(',');
+      return '${c.total} ${c.done} ${c.skipped} ${c.pending} ${c.inFlight} ${c.failed} ${c.excluded} $uploads';
+    }),
+  );
+});
+
+/// 相册网格的第 page 页（从新到旧）
+final gridPageProvider = FutureProvider.autoDispose.family<GridPage, int>((ref, page) {
+  ref.watch(_gridRevisionProvider);
+  return ref.watch(nativeProvider).backup.items(page * gridPageSize, gridPageSize);
+});
+
+/// 正在上传的照片的进度（0~1），按 localIdentifier
+final uploadProgressProvider = Provider<Map<String, double>>((ref) {
+  final uploads = ref.watch(snapshotProvider.select((s) => s.value?.uploads ?? const <UploadProgress>[]));
+  return {
+    for (final u in uploads)
+      if (u.localIdentifier != null) u.localIdentifier!: u.chunksTotal == 0 ? 0 : u.chunksDone / u.chunksTotal,
+  };
+});
 
 /// 失败的项目：失败数量变化时（新的失败、重试成功）重新读取
 final failedItemsProvider = FutureProvider.autoDispose<List<FailedItem>>((ref) {

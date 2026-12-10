@@ -89,14 +89,62 @@ void main() {
     await tester.pump();
     expect(find.text('需要访问相册才能备份照片。'), findsNothing);
 
-    // 模拟进度：扫描、核对之后开始准备第一个文件
-    await tester.pump(const Duration(milliseconds: 35));
-    expect(find.text('正在准备 IMG_0001.HEIC'), findsOneWidget);
-    expect(find.text('停止'), findsOneWidget);
+    // 模拟进度：扫描、核对之后先准备最新的一张；网格显示扫描出的照片
+    await tester.pump(const Duration(milliseconds: 25));
+    await tester.pump();
+    expect(find.textContaining('正在准备 IMG_0240.HEIC'), findsOneWidget);
+    expect(find.textContaining('剩余 12'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fake/240')), findsOneWidget);
 
     await tester.tap(find.text('停止'));
     await tester.pumpAndSettle();
-    expect(find.text('开始备份'), findsOneWidget);
+    expect(find.text('开始'), findsOneWidget);
+  });
+
+  testWidgets('相册网格：多选后不备份、恢复备份、立即备份', (tester) async {
+    final (native, _) = await pumpApp(
+      tester,
+      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+    );
+    await tester.tap(find.text('允许访问'));
+    await tester.pump(const Duration(milliseconds: 25));
+    await native.backup.stop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('选择'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fake/239')));
+    await tester.tap(find.byKey(const ValueKey('fake/238')));
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 2 项'), findsOneWidget);
+
+    await tapText(tester, '不备份');
+    await tapText(tester, '不备份'); // 确认
+    var counts = (await native.backup.snapshot()).counts;
+    expect(counts.excluded, 2);
+    expect(find.text('已选择 2 项'), findsNothing); // 退出选择模式
+    expect(find.byIcon(CupertinoIcons.eye_slash_fill), findsNWidgets(2));
+
+    // 都是不备份的：工具栏变成“恢复备份”
+    await tester.tap(find.text('选择'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fake/239')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '恢复备份');
+    counts = (await native.backup.snapshot()).counts;
+    expect(counts.excluded, 1);
+    await native.backup.stop(); // 恢复后开着自动备份会开始，先停下
+
+    // 立即备份：不备份的也恢复，开始备份
+    await tester.tap(find.text('选择'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fake/238')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '立即备份');
+    expect(find.text('1 项已排到最前面'), findsOneWidget);
+    expect((await native.backup.snapshot()).counts.excluded, 0);
+    await native.backup.stop();
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('设置：修改开关交给原生保存；退出登录回到登录页', (tester) async {
@@ -156,17 +204,17 @@ void main() {
       session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
     );
     await tester.tap(find.text('允许访问')); // 授权后自动开始
-    // 模拟的一轮：2 个节拍扫描与核对，12 个文件各 5 个节拍
+    // 模拟的一轮：2 个节拍扫描与核对，最新的 12 个文件各 4 个节拍
     await tester.pump(const Duration(milliseconds: 10 * 70));
     await tester.pumpAndSettle();
-    expect(find.text('开始备份'), findsOneWidget);
+    expect(find.text('开始'), findsOneWidget);
 
-    expect(find.text('备份完成，1 项失败'), findsOneWidget);
+    expect(find.textContaining('备份完成，1 项失败'), findsOneWidget);
 
     await tapText(tester, '查看失败的项目');
-    expect(find.text('IMG_0008.HEIC'), findsOneWidget);
+    expect(find.text('IMG_0237.HEIC'), findsOneWidget);
     expect(find.text('从 iCloud 下载失败（模拟）'), findsOneWidget);
-    expect(find.textContaining('自动重试（已失败 2 次）'), findsOneWidget);
+    expect(find.textContaining('自动重试（已失败 1 次）'), findsOneWidget);
 
     await tapText(tester, '全部重试');
     expect(find.text('已重新排队 1 项'), findsOneWidget);
@@ -181,7 +229,8 @@ void main() {
       tester,
       session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
     );
-    await native.backup.stop(); // 写一行日志
+    await native.backup.start(); // 写两行日志
+    await native.backup.stop();
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(

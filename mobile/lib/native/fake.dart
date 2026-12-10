@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io' show ZLibCodec;
+import 'dart:typed_data' show BytesBuilder;
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -122,13 +125,20 @@ class FakeSessionApi extends SessionApi {
   }
 }
 
-/// 模拟一轮备份：扫描 → 核对 → 逐个上传，每个文件 4 个分片
+/// 模拟的相册与备份：第一次开始时“扫描”出 [libraryCount] 项；核对时较早的照片服务端已有（直接记为已备份），
+/// 最新的 [newCount] 项逐个“上传”（准备 1 个节拍 + 每个分片 1 个节拍），其中一项从 iCloud 下载失败。
 class FakeBackupApi extends BackupApi {
-  FakeBackupApi(this._events, this._log, {required this.tick});
+  FakeBackupApi(this._events, this._log, {required this.tick, this.libraryCount = 240, this.newCount = 12});
 
   final NativeEventsHub _events;
   final void Function(String) _log;
   final Duration tick;
+  final int libraryCount;
+  final int newCount;
+
+  static const _chunks = 3;
+  static const _bytes = 3200000;
+
   Timer? _timer;
   BackupSettingsData _settings = BackupSettingsData(
     autoBackup: true,
@@ -138,102 +148,165 @@ class FakeBackupApi extends BackupApi {
     keepScreenOn: false,
     scope: BackupScopeData(allPhotos: true, albumIds: []),
   );
-  BackupSnapshot _snapshot = BackupSnapshot(
-    phase: BackupPhase.idle,
-    isRunning: false,
-    counts: BackupCounts(total: 0, done: 0, skipped: 0, pending: 0, inFlight: 0, failed: 0, doneBytes: 0),
-    uploads: [],
-  );
-  int _step = 0;
 
-  static const _total = 12;
-  static const _failing = 7;
+  /// 本地数据库里的记录（扫描后才有），按编号从旧到新
+  final List<_FakeItem> _items = [];
+  BackupPhase _phase = BackupPhase.idle;
+  _FakeItem? _current;
+  int _chunk = 0;
+  String? _lastError;
+  int? _finishedAtMs;
+  int _topPriority = 0;
 
-  void _emit(BackupSnapshot snapshot) {
-    _snapshot = snapshot;
-    _events.onSnapshot(snapshot);
+  /// 从 iCloud 下载失败的那一项
+  int get _failingNumber => libraryCount - 3;
+
+  bool get _running => _timer != null;
+
+  BackupCounts _counts() {
+    var done = 0, skipped = 0, pending = 0, inFlight = 0, failed = 0, excluded = 0;
+    for (final item in _items) {
+      if (item.excluded) {
+        excluded += 1;
+        continue;
+      }
+      switch (item.state) {
+        case ItemBackupState.done:
+          done += 1;
+        case ItemBackupState.skipped:
+          skipped += 1;
+        case ItemBackupState.pending:
+          pending += 1;
+        case ItemBackupState.inFlight:
+          inFlight += 1;
+        case ItemBackupState.failed:
+          failed += 1;
+        case ItemBackupState.excluded:
+          break;
+      }
+    }
+    return BackupCounts(
+      total: _items.length - excluded,
+      done: done,
+      skipped: skipped,
+      pending: pending,
+      inFlight: inFlight,
+      failed: failed,
+      excluded: excluded,
+      doneBytes: done * _bytes,
+    );
   }
 
-  BackupCounts _counts(int done, int failed) => BackupCounts(
-    total: _total,
-    done: done,
-    skipped: 0,
-    pending: _total - done - failed,
-    inFlight: 0,
-    failed: failed,
-    doneBytes: done * 3200000,
-  );
+  BackupSnapshot _build() {
+    final current = _current;
+    final uploading = current != null && _phase == BackupPhase.uploading;
+    return BackupSnapshot(
+      phase: _phase,
+      isRunning: _running,
+      lastError: _running ? null : _lastError,
+      currentItem: _phase == BackupPhase.exporting ? current?.title : null,
+      counts: _counts(),
+      uploads: [
+        if (uploading)
+          UploadProgress(
+            id: 'upload-${current.number}',
+            title: current.title,
+            chunksDone: _chunk - 1,
+            chunksTotal: _chunks,
+            bytes: _bytes,
+            localIdentifier: current.id,
+          ),
+      ],
+      finishedAtMs: _running ? null : _finishedAtMs,
+    );
+  }
+
+  void _emit() => _events.onSnapshot(_build());
 
   @override
-  Future<BackupSnapshot> snapshot() async => _snapshot;
+  Future<BackupSnapshot> snapshot() async => _build();
 
   @override
   Future<void> start() async {
-    if (_timer != null) return;
+    if (_running) return;
     _log('开始备份（模拟）');
-    _step = 0;
+    _phase = BackupPhase.scanning;
     _timer = Timer.periodic(tick, (_) => _advance());
+    _emit();
   }
 
   void _advance() {
-    _step += 1;
-    if (_step == 1) {
-      _emit(BackupSnapshot(phase: BackupPhase.scanning, isRunning: true, counts: _counts(0, 0), uploads: []));
+    switch (_phase) {
+      case BackupPhase.scanning:
+        if (_items.isEmpty) {
+          _items.addAll(List.generate(libraryCount, (i) => _FakeItem(i + 1, libraryCount)));
+          _log('扫描相册：新增 $libraryCount 项');
+        }
+        _phase = BackupPhase.checking;
+      case BackupPhase.checking:
+        // 核对：较早的照片服务端已有；有一张已在服务端彻底删除
+        for (final item in _items) {
+          if (item.state != ItemBackupState.pending || item.number > libraryCount - newCount) continue;
+          item.state = item.number == libraryCount - newCount - 5 ? ItemBackupState.skipped : ItemBackupState.done;
+        }
+        _next();
+      case BackupPhase.exporting:
+        final item = _current!;
+        if (item.number == _failingNumber && item.failures == 0) {
+          item
+            ..state = ItemBackupState.failed
+            ..failures += 1
+            ..error = '从 iCloud 下载失败（模拟）'
+            ..retryAt = DateTime.now().add(const Duration(minutes: 5));
+          _lastError = '${item.title}：${item.error}';
+          _next();
+        } else {
+          _phase = BackupPhase.uploading;
+          _chunk = 1;
+        }
+      case BackupPhase.uploading:
+        if (_chunk < _chunks) {
+          _chunk += 1;
+        } else {
+          _current!.state = ItemBackupState.done;
+          _next();
+        }
+      case BackupPhase.idle || BackupPhase.paused:
+        break;
+    }
+    _emit();
+  }
+
+  /// 下一项：“立即备份”的优先，其次新拍的
+  void _next() {
+    final due = _items.where((i) => !i.excluded && i.state == ItemBackupState.pending).toList()
+      ..sort((a, b) => a.priority != b.priority ? b.priority - a.priority : b.number - a.number);
+    if (due.isEmpty) {
+      _finish('备份结束（模拟）');
       return;
     }
-    if (_step == 2) {
-      _emit(BackupSnapshot(phase: BackupPhase.checking, isRunning: true, counts: _counts(0, 0), uploads: []));
-      return;
-    }
-    // 第 3 步起：每个文件用 5 个节拍（准备 + 4 个分片）
-    final index = (_step - 3) ~/ 5;
-    final chunk = (_step - 3) % 5;
-    final failed = index > _failing ? 1 : 0;
-    final done = index - failed;
-    if (index >= _total) {
-      _timer?.cancel();
-      _timer = null;
-      _log('备份结束（模拟）');
-      _emit(
-        BackupSnapshot(
-          phase: BackupPhase.idle,
-          isRunning: false,
-          counts: _counts(_total - 1, 1),
-          uploads: [],
-          lastError: 'IMG_0008.HEIC：从 iCloud 下载失败（模拟）',
-          finishedAtMs: DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
-      return;
-    }
-    final title = 'IMG_${(index + 1).toString().padLeft(4, '0')}.HEIC';
-    _emit(
-      BackupSnapshot(
-        phase: chunk == 0 ? BackupPhase.exporting : BackupPhase.uploading,
-        isRunning: true,
-        currentItem: chunk == 0 ? title : null,
-        counts: _counts(done, failed),
-        uploads: chunk == 0
-            ? []
-            : [UploadProgress(id: '$index', title: title, chunksDone: chunk - 1, chunksTotal: 4, bytes: 3200000)],
-      ),
-    );
+    _current = due.first..state = ItemBackupState.inFlight;
+    _phase = BackupPhase.exporting;
+    _chunk = 0;
+  }
+
+  void _finish(String message) {
+    _timer?.cancel();
+    _timer = null;
+    final current = _current;
+    if (current != null && current.state == ItemBackupState.inFlight) current.state = ItemBackupState.pending;
+    _current = null;
+    _phase = BackupPhase.idle;
+    _finishedAtMs = DateTime.now().millisecondsSinceEpoch;
+    if (!_items.any((i) => !i.excluded && i.state == ItemBackupState.failed)) _lastError = null;
+    _log(message);
   }
 
   @override
   Future<void> stop() async {
-    _timer?.cancel();
-    _timer = null;
-    _log('停止备份（模拟）');
-    _emit(
-      BackupSnapshot(
-        phase: BackupPhase.idle,
-        isRunning: false,
-        counts: _snapshot.counts,
-        uploads: [],
-        finishedAtMs: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
+    if (!_running) return;
+    _finish('停止备份（模拟）');
+    _emit();
   }
 
   @override
@@ -251,28 +324,102 @@ class FakeBackupApi extends BackupApi {
 
   @override
   Future<List<FailedItem>> failedItems(int limit) async => [
-    if (_snapshot.counts.failed > 0)
+    for (final item in _items.where((i) => !i.excluded && i.state == ItemBackupState.failed).take(limit))
       FailedItem(
-        localIdentifier: 'fake/8',
-        title: 'IMG_0008.HEIC',
-        error: '从 iCloud 下载失败（模拟）',
-        failures: 2,
-        retryAtMs: DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+        localIdentifier: item.id,
+        title: item.title,
+        error: item.error,
+        failures: item.failures,
+        retryAtMs: item.retryAt?.millisecondsSinceEpoch,
       ),
   ];
 
   @override
   Future<int> retryFailed() async {
-    final failed = _snapshot.counts.failed;
+    final failed = _items.where((i) => !i.excluded && i.state == ItemBackupState.failed).toList();
+    for (final item in failed) {
+      item.state = ItemBackupState.pending;
+    }
     await start();
-    return failed;
+    return failed.length;
   }
 
   @override
   Future<void> resetLocalRecords() async {
     await stop();
-    _emit(BackupSnapshot(phase: BackupPhase.idle, isRunning: false, counts: _counts(0, 0), uploads: []));
+    _items.clear();
+    _lastError = null;
+    _finishedAtMs = null;
+    _emit();
   }
+
+  @override
+  Future<GridPage> items(int offset, int limit) async {
+    final sorted = _items.reversed.toList(); // 新的在前
+    return GridPage(total: sorted.length, items: [for (final item in sorted.skip(offset).take(limit)) item.grid]);
+  }
+
+  @override
+  Future<int> backUpNow(List<String> ids) async {
+    _topPriority += 1;
+    var count = 0;
+    for (final item in _items.where((i) => ids.contains(i.id))) {
+      item
+        ..excluded = false
+        ..priority = _topPriority;
+      if (item.state == ItemBackupState.failed) item.state = ItemBackupState.pending;
+      if (item.state == ItemBackupState.pending || item.state == ItemBackupState.inFlight) count += 1;
+    }
+    _log('立即备份 ${ids.length} 项（需要上传 $count 项）');
+    _emit();
+    await start();
+    return count;
+  }
+
+  @override
+  Future<int> setExcluded(List<String> ids, bool excluded) async {
+    var changed = 0;
+    const backedUp = [ItemBackupState.done, ItemBackupState.skipped];
+    for (final item in _items.where(
+      (i) => ids.contains(i.id) && i.excluded != excluded && !(excluded && backedUp.contains(i.state)),
+    )) {
+      item.excluded = excluded;
+      changed += 1;
+    }
+    _log(excluded ? '不备份 $changed 项' : '恢复备份 $changed 项');
+    _emit();
+    if (!excluded && changed > 0 && _settings.autoBackup) await start();
+    return changed;
+  }
+}
+
+class _FakeItem {
+  _FakeItem(this.number, int total)
+    : mediaType = number % 9 == 0 ? 'video' : (number % 6 == 0 ? 'live_photo' : 'photo'),
+      // 越新的编号越大，大约每 7 小时一张
+      createdAt = DateTime(2026, 12, 9, 18).subtract(Duration(hours: (total - number) * 7));
+
+  final int number;
+  final String mediaType;
+  final DateTime createdAt;
+  ItemBackupState state = ItemBackupState.pending;
+  bool excluded = false;
+  int priority = 0;
+  int failures = 0;
+  String? error;
+  DateTime? retryAt;
+
+  String get id => 'fake/$number';
+  String get title => 'IMG_${number.toString().padLeft(4, '0')}.${mediaType == 'video' ? 'MOV' : 'HEIC'}';
+
+  GridItem get grid => GridItem(
+    id: id,
+    mediaType: mediaType,
+    createdAtMs: createdAt.millisecondsSinceEpoch,
+    isLive: mediaType == 'live_photo',
+    state: excluded ? ItemBackupState.excluded : state,
+    error: state == ItemBackupState.failed ? error : null,
+  );
 }
 
 class FakeLibraryApi extends LibraryApi {
@@ -280,6 +427,7 @@ class FakeLibraryApi extends LibraryApi {
 
   final Future<void> Function()? onAuthorized;
   PhotoAuthorization _authorization = PhotoAuthorization.notDetermined;
+  final _thumbnails = <String, Uint8List>{};
 
   @override
   Future<PhotoAuthorization> authorization() async => _authorization;
@@ -299,17 +447,19 @@ class FakeLibraryApi extends LibraryApi {
 
   @override
   Future<List<AlbumInfo>> albums() async => [
-    AlbumInfo(id: 'album/1', title: '旅行', count: 128, isSmart: false),
-    AlbumInfo(id: 'album/2', title: '孩子', count: 2346, isSmart: false),
-    AlbumInfo(id: 'album/3', title: '2025 年春节回老家拍的全家福和年夜饭', count: 57, isSmart: false),
+    AlbumInfo(id: 'album/1', title: '旅行', count: 128, coverId: 'fake/230', isSmart: false),
+    AlbumInfo(id: 'album/2', title: '孩子', count: 2346, coverId: 'fake/201', isSmart: false),
+    AlbumInfo(id: 'album/3', title: '2025 年春节回老家拍的全家福和年夜饭', count: 57, coverId: 'fake/77', isSmart: false),
     AlbumInfo(id: 'album/4', title: '空相簿', count: 0, isSmart: false),
-    AlbumInfo(id: 'smart/favorites', title: '个人收藏', count: 42, isSmart: true),
-    AlbumInfo(id: 'smart/videos', title: '视频', count: 96, isSmart: true),
+    AlbumInfo(id: 'smart/favorites', title: '个人收藏', count: 42, coverId: 'fake/150', isSmart: true),
+    AlbumInfo(id: 'smart/videos', title: '视频', count: 96, coverId: 'fake/225', isSmart: true),
     AlbumInfo(id: 'smart/screenshots', title: '截屏', count: 310, isSmart: true),
   ];
 
+  /// 按 ID 生成的“风景”缩略图（PNG），每张颜色不同
   @override
-  Future<Uint8List?> thumbnail(String localIdentifier, int side) async => null;
+  Future<Uint8List?> thumbnail(String localIdentifier, int side) async =>
+      _thumbnails.putIfAbsent(localIdentifier, () => fakeLandscape(localIdentifier.hashCode));
 }
 
 class FakeDiagnosticsApi extends DiagnosticsApi {
@@ -328,4 +478,78 @@ class FakeDiagnosticsApi extends DiagnosticsApi {
 
   @override
   Future<String> appVersion() async => '0.1.0 (Linux 调试)';
+}
+
+// ---------------------------------------------------------------------------
+// 假缩略图：64×64 的 PNG，天空渐变 + 起伏的山
+// ---------------------------------------------------------------------------
+
+Uint8List fakeLandscape(int seed) {
+  const size = 64;
+  final random = math.Random(seed);
+  final hue = random.nextDouble() * 360;
+  final sky = _hsv(hue, 0.35, 0.95);
+  final horizon = _hsv((hue + 30) % 360, 0.25, 1);
+  final hill = _hsv((hue + 120) % 360, 0.55, 0.55);
+  final phase = random.nextDouble() * 6;
+  final pixels = BytesBuilder();
+  for (var y = 0; y < size; y++) {
+    pixels.addByte(0); // 每行的过滤方式：无
+    for (var x = 0; x < size; x++) {
+      final ground = size * 0.62 + 6 * math.sin(x / 9 + phase);
+      final List<int> color;
+      if (y > ground) {
+        final shade = 1 - (y - ground) / size;
+        color = [for (final c in hill) (c * shade).round()];
+      } else {
+        final t = y / ground;
+        color = [for (var i = 0; i < 3; i++) (sky[i] + (horizon[i] - sky[i]) * t).round()];
+      }
+      pixels.add(color);
+    }
+  }
+  final header = ByteData(13)
+    ..setUint32(0, size)
+    ..setUint32(4, size)
+    ..setUint8(8, 8) // 位深
+    ..setUint8(9, 2); // RGB
+  return Uint8List.fromList([
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+    ..._chunk('IHDR', header.buffer.asUint8List()),
+    ..._chunk('IDAT', ZLibCodec().encode(pixels.takeBytes())),
+    ..._chunk('IEND', const []),
+  ]);
+}
+
+List<int> _hsv(double h, double s, double v) {
+  final c = v * s;
+  final x = c * (1 - ((h / 60) % 2 - 1).abs());
+  final m = v - c;
+  final (r, g, b) = switch (h ~/ 60) {
+    0 => (c, x, 0.0),
+    1 => (x, c, 0.0),
+    2 => (0.0, c, x),
+    3 => (0.0, x, c),
+    4 => (x, 0.0, c),
+    _ => (c, 0.0, x),
+  };
+  return [((r + m) * 255).round(), ((g + m) * 255).round(), ((b + m) * 255).round()];
+}
+
+List<int> _chunk(String type, List<int> data) {
+  final body = [...type.codeUnits, ...data];
+  final length = ByteData(4)..setUint32(0, data.length);
+  final crc = ByteData(4)..setUint32(0, _crc32(body));
+  return [...length.buffer.asUint8List(), ...body, ...crc.buffer.asUint8List()];
+}
+
+int _crc32(List<int> bytes) {
+  var crc = 0xFFFFFFFF;
+  for (final byte in bytes) {
+    crc ^= byte;
+    for (var k = 0; k < 8; k++) {
+      crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+    }
+  }
+  return crc ^ 0xFFFFFFFF;
 }

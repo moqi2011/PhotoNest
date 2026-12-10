@@ -53,6 +53,10 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
     public var title: String?
     /// 原始文件总大小，导出后才知道
     public var size: Int64?
+    /// 用户选了“不备份”：不再处理（已在上传的让它传完），也不计入待备份
+    public var excluded: Bool
+    /// 用户选了“立即备份”的排在前面（数字大的先处理）
+    public var priority: Int
     public var updatedAt: Date
 
     public init(_ item: LibraryItem, now: Date) {
@@ -64,6 +68,8 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
         subtypes = item.subtypes.joined(separator: ",")
         state = .pending
         failures = 0
+        excluded = false
+        priority = 0
         updatedAt = now
     }
 
@@ -92,6 +98,8 @@ public struct BackupSummary: Sendable, Equatable {
     public var pending = 0
     public var inFlight = 0
     public var failed = 0
+    /// 用户选了“不备份”的（不计入上面各项与 total）
+    public var excluded = 0
     /// 已备份的原始文件大小（只统计本机上传或导出过的）
     public var doneBytes: Int64 = 0
 
@@ -150,6 +158,14 @@ public final class BackupStore: Sendable {
                 t.column("updatedAt", .datetime).notNull()
             }
         }
+        // v2：相册网格里的“不备份”“立即备份”
+        migrator.registerMigration("v2") { db in
+            try db.alter(table: BackupItem.databaseTableName) { t in
+                t.add(column: "excluded", .boolean).notNull().defaults(to: false)
+                t.add(column: "priority", .integer).notNull().defaults(to: 0)
+            }
+            try db.create(index: "backup_item_createdAt", on: BackupItem.databaseTableName, columns: ["createdAt"])
+        }
         return migrator
     }
 
@@ -199,16 +215,17 @@ public final class BackupStore: Sendable {
         }
     }
 
-    /// 等待处理的记录：pending，以及到了重试时间的 failed。新拍的优先。
+    /// 等待处理的记录：pending，以及到了重试时间的 failed；不含“不备份”的。“立即备份”的在前，其次新拍的优先。
     public func due(limit: Int, now: Date) throws -> [BackupItem] {
         try database.read { db in
             try BackupItem
+                .filter(Column("excluded") == false)
                 .filter(
                     Column("state") == BackupState.pending
                         || (Column("state") == BackupState.failed && Column("retryAt") != nil
                             && Column("retryAt") <= now)
                 )
-                .order(Column("createdAt").desc)
+                .order(Column("priority").desc, Column("createdAt").desc)
                 .limit(limit)
                 .fetchAll(db)
         }
@@ -265,7 +282,10 @@ public final class BackupStore: Sendable {
     @discardableResult
     public func retryAllFailed(now: Date) throws -> Int {
         let failed = try database.read { db in
-            try String.fetchAll(db, BackupItem.select(Column("localIdentifier")).filter(Column("state") == BackupState.failed))
+            try String.fetchAll(
+                db,
+                BackupItem.select(Column("localIdentifier"))
+                    .filter(Column("state") == BackupState.failed && Column("excluded") == false))
         }
         for id in failed { try apply(.retry, to: id, now: now) }
         return failed.count
@@ -273,7 +293,7 @@ public final class BackupStore: Sendable {
 
     public func failedItems(limit: Int = 500) throws -> [BackupItem] {
         try database.read { db in
-            try BackupItem.filter(Column("state") == BackupState.failed)
+            try BackupItem.filter(Column("state") == BackupState.failed && Column("excluded") == false)
                 .order(Column("updatedAt").desc).limit(limit).fetchAll(db)
         }
     }
@@ -281,7 +301,8 @@ public final class BackupStore: Sendable {
     public func summary() throws -> BackupSummary {
         try database.read { db in
             var summary = BackupSummary()
-            let rows = try Row.fetchAll(db, sql: "SELECT state, COUNT(*) AS n FROM backup_item GROUP BY state")
+            let rows = try Row.fetchAll(
+                db, sql: "SELECT state, COUNT(*) AS n FROM backup_item WHERE excluded = 0 GROUP BY state")
             for row in rows {
                 let count: Int = row["n"]
                 summary.total += count
@@ -294,9 +315,60 @@ public final class BackupStore: Sendable {
                 case nil: break
                 }
             }
+            summary.excluded = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM backup_item WHERE excluded = 1") ?? 0
             summary.doneBytes = try Int64.fetchOne(
                 db, sql: "SELECT COALESCE(SUM(size), 0) FROM backup_item WHERE state = 'done'") ?? 0
             return summary
+        }
+    }
+
+    // MARK: - 相册网格
+
+    /// 记录总数（相册网格的项目数，含“不备份”的）
+    public func count() throws -> Int {
+        try database.read { db in try BackupItem.fetchCount(db) }
+    }
+
+    /// 相册网格的一页：按拍摄时间从新到旧
+    public func page(offset: Int, limit: Int) throws -> [BackupItem] {
+        try database.read { db in
+            try BackupItem.order(Column("createdAt").desc, Column("localIdentifier"))
+                .limit(limit, offset: offset).fetchAll(db)
+        }
+    }
+
+    /// “不备份” / 恢复备份；返回改动的数量。已备份的（done、skipped）不会设为不备份。
+    @discardableResult
+    public func setExcluded(_ localIdentifiers: [String], _ excluded: Bool, now: Date) throws -> Int {
+        try database.write { db in
+            var request = BackupItem.filter(keys: localIdentifiers).filter(Column("excluded") != excluded)
+            if excluded {
+                request = request.filter(![BackupState.done, BackupState.skipped].contains(Column("state")))
+            }
+            return try request.updateAll(db, Column("excluded").set(to: excluded), Column("updatedAt").set(to: now))
+        }
+    }
+
+    /// “立即备份”：恢复备份、失败的立即重试，并排到最前面。返回需要处理的数量（已备份的不算）。
+    @discardableResult
+    public func prioritize(_ localIdentifiers: [String], now: Date) throws -> Int {
+        let failed = try database.write { db in
+            let top = try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(priority), 0) FROM backup_item") ?? 0
+            try BackupItem.filter(keys: localIdentifiers)
+                .updateAll(
+                    db, Column("excluded").set(to: false), Column("priority").set(to: top + 1),
+                    Column("updatedAt").set(to: now))
+            return try String.fetchAll(
+                db,
+                BackupItem.select(Column("localIdentifier"))
+                    .filter(keys: localIdentifiers).filter(Column("state") == BackupState.failed))
+        }
+        for id in failed { try apply(.retry, to: id, now: now) }
+        return try database.read { db in
+            try BackupItem.filter(keys: localIdentifiers)
+                .filter([BackupState.pending, BackupState.checking, BackupState.exporting, BackupState.uploading]
+                    .contains(Column("state")))
+                .fetchCount(db)
         }
     }
 

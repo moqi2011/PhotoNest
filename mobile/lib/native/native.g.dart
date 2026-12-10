@@ -98,6 +98,22 @@ int _deepHash(Object? value) {
 
 enum BackupPhase { idle, scanning, checking, exporting, uploading, paused }
 
+/// 相册网格里每一项的备份状态
+enum ItemBackupState {
+  pending,
+
+  /// 正在核对、导出或上传
+  inFlight,
+  done,
+  failed,
+
+  /// 服务端已彻底删除，不再上传
+  skipped,
+
+  /// 用户选了“不备份”
+  excluded,
+}
+
 enum PhotoAuthorization { notDetermined, denied, restricted, limited, authorized }
 
 class SessionInfo {
@@ -217,9 +233,11 @@ class BackupCounts {
     required this.pending,
     required this.inFlight,
     required this.failed,
+    required this.excluded,
     required this.doneBytes,
   });
 
+  /// 要备份的项目数（不含“不备份”的）
   int total;
 
   int done;
@@ -232,10 +250,13 @@ class BackupCounts {
 
   int failed;
 
+  /// 用户选了“不备份”的（不计入 total 与其他各项）
+  int excluded;
+
   int doneBytes;
 
   List<Object?> _toList() {
-    return <Object?>[total, done, skipped, pending, inFlight, failed, doneBytes];
+    return <Object?>[total, done, skipped, pending, inFlight, failed, excluded, doneBytes];
   }
 
   Object encode() {
@@ -251,7 +272,8 @@ class BackupCounts {
       pending: result[3]! as int,
       inFlight: result[4]! as int,
       failed: result[5]! as int,
-      doneBytes: result[6]! as int,
+      excluded: result[6]! as int,
+      doneBytes: result[7]! as int,
     );
   }
 
@@ -270,6 +292,7 @@ class BackupCounts {
         _deepEquals(pending, other.pending) &&
         _deepEquals(inFlight, other.inFlight) &&
         _deepEquals(failed, other.failed) &&
+        _deepEquals(excluded, other.excluded) &&
         _deepEquals(doneBytes, other.doneBytes);
   }
 
@@ -279,7 +302,7 @@ class BackupCounts {
 
   @override
   String toString() {
-    return 'BackupCounts(total: $total, done: $done, skipped: $skipped, pending: $pending, inFlight: $inFlight, failed: $failed, doneBytes: $doneBytes)';
+    return 'BackupCounts(total: $total, done: $done, skipped: $skipped, pending: $pending, inFlight: $inFlight, failed: $failed, excluded: $excluded, doneBytes: $doneBytes)';
   }
 }
 
@@ -290,8 +313,10 @@ class UploadProgress {
     required this.chunksDone,
     required this.chunksTotal,
     this.bytes,
+    this.localIdentifier,
   });
 
+  /// 上传会话 ID
   String id;
 
   String title;
@@ -302,8 +327,11 @@ class UploadProgress {
 
   int? bytes;
 
+  /// 对应的照片（相册网格里显示上传进度）
+  String? localIdentifier;
+
   List<Object?> _toList() {
-    return <Object?>[id, title, chunksDone, chunksTotal, bytes];
+    return <Object?>[id, title, chunksDone, chunksTotal, bytes, localIdentifier];
   }
 
   Object encode() {
@@ -318,6 +346,7 @@ class UploadProgress {
       chunksDone: result[2]! as int,
       chunksTotal: result[3]! as int,
       bytes: result[4] as int?,
+      localIdentifier: result[5] as String?,
     );
   }
 
@@ -334,7 +363,8 @@ class UploadProgress {
         _deepEquals(title, other.title) &&
         _deepEquals(chunksDone, other.chunksDone) &&
         _deepEquals(chunksTotal, other.chunksTotal) &&
-        _deepEquals(bytes, other.bytes);
+        _deepEquals(bytes, other.bytes) &&
+        _deepEquals(localIdentifier, other.localIdentifier);
   }
 
   @override
@@ -343,7 +373,7 @@ class UploadProgress {
 
   @override
   String toString() {
-    return 'UploadProgress(id: $id, title: $title, chunksDone: $chunksDone, chunksTotal: $chunksTotal, bytes: $bytes)';
+    return 'UploadProgress(id: $id, title: $title, chunksDone: $chunksDone, chunksTotal: $chunksTotal, bytes: $bytes, localIdentifier: $localIdentifier)';
   }
 }
 
@@ -648,6 +678,121 @@ class FailedItem {
   }
 }
 
+/// 相册网格的一项（本地数据库中的记录，即备份范围内的照片与视频）
+class GridItem {
+  GridItem({
+    required this.id,
+    required this.mediaType,
+    this.createdAtMs,
+    required this.isLive,
+    required this.state,
+    this.error,
+  });
+
+  /// PHAsset.localIdentifier
+  String id;
+
+  /// photo / video / live_photo
+  String mediaType;
+
+  int? createdAtMs;
+
+  bool isLive;
+
+  ItemBackupState state;
+
+  /// 失败原因
+  String? error;
+
+  List<Object?> _toList() {
+    return <Object?>[id, mediaType, createdAtMs, isLive, state, error];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static GridItem decode(Object result) {
+    result as List<Object?>;
+    return GridItem(
+      id: result[0]! as String,
+      mediaType: result[1]! as String,
+      createdAtMs: result[2] as int?,
+      isLive: result[3]! as bool,
+      state: result[4]! as ItemBackupState,
+      error: result[5] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! GridItem || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(mediaType, other.mediaType) &&
+        _deepEquals(createdAtMs, other.createdAtMs) &&
+        _deepEquals(isLive, other.isLive) &&
+        _deepEquals(state, other.state) &&
+        _deepEquals(error, other.error);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'GridItem(id: $id, mediaType: $mediaType, createdAtMs: $createdAtMs, isLive: $isLive, state: $state, error: $error)';
+  }
+}
+
+class GridPage {
+  GridPage({required this.total, required this.items});
+
+  int total;
+
+  List<GridItem> items;
+
+  List<Object?> _toList() {
+    return <Object?>[total, items];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static GridPage decode(Object result) {
+    result as List<Object?>;
+    return GridPage(total: result[0]! as int, items: (result[1]! as List<Object?>).cast<GridItem>());
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! GridPage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(total, other.total) && _deepEquals(items, other.items);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'GridPage(total: $total, items: $items)';
+  }
+}
+
 class AlbumInfo {
   AlbumInfo({required this.id, required this.title, required this.count, this.coverId, required this.isSmart});
 
@@ -717,38 +862,47 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is BackupPhase) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is PhotoAuthorization) {
+    } else if (value is ItemBackupState) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is SessionInfo) {
+    } else if (value is PhotoAuthorization) {
       buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    } else if (value is LoginRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is SessionInfo) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is BackupCounts) {
+    } else if (value is LoginRequest) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is UploadProgress) {
+    } else if (value is BackupCounts) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is ScanCounts) {
+    } else if (value is UploadProgress) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is BackupSnapshot) {
+    } else if (value is ScanCounts) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is BackupScopeData) {
+    } else if (value is BackupSnapshot) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is BackupSettingsData) {
+    } else if (value is BackupScopeData) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is FailedItem) {
+    } else if (value is BackupSettingsData) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumInfo) {
+    } else if (value is FailedItem) {
       buffer.putUint8(140);
+      writeValue(buffer, value.encode());
+    } else if (value is GridItem) {
+      buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    } else if (value is GridPage) {
+      buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumInfo) {
+      buffer.putUint8(143);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -763,26 +917,33 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : BackupPhase.values[value];
       case 130:
         final value = readValue(buffer) as int?;
-        return value == null ? null : PhotoAuthorization.values[value];
+        return value == null ? null : ItemBackupState.values[value];
       case 131:
-        return SessionInfo.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PhotoAuthorization.values[value];
       case 132:
-        return LoginRequest.decode(readValue(buffer)!);
+        return SessionInfo.decode(readValue(buffer)!);
       case 133:
-        return BackupCounts.decode(readValue(buffer)!);
+        return LoginRequest.decode(readValue(buffer)!);
       case 134:
-        return UploadProgress.decode(readValue(buffer)!);
+        return BackupCounts.decode(readValue(buffer)!);
       case 135:
-        return ScanCounts.decode(readValue(buffer)!);
+        return UploadProgress.decode(readValue(buffer)!);
       case 136:
-        return BackupSnapshot.decode(readValue(buffer)!);
+        return ScanCounts.decode(readValue(buffer)!);
       case 137:
-        return BackupScopeData.decode(readValue(buffer)!);
+        return BackupSnapshot.decode(readValue(buffer)!);
       case 138:
-        return BackupSettingsData.decode(readValue(buffer)!);
+        return BackupScopeData.decode(readValue(buffer)!);
       case 139:
-        return FailedItem.decode(readValue(buffer)!);
+        return BackupSettingsData.decode(readValue(buffer)!);
       case 140:
+        return FailedItem.decode(readValue(buffer)!);
+      case 141:
+        return GridItem.decode(readValue(buffer)!);
+      case 142:
+        return GridPage.decode(readValue(buffer)!);
+      case 143:
         return AlbumInfo.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1002,6 +1163,60 @@ class BackupApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
+  Future<GridPage> items(int offset, int limit) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.items$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[offset, limit]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as GridPage;
+  }
+
+  /// “立即备份”：恢复“不备份”的、失败的立即重试，并排到最前面，然后开始备份。返回要处理的数量（已备份的不算）
+  Future<int> backUpNow(List<String> ids) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.backUpNow$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// “不备份” / 恢复备份，返回改动的数量（已备份的不会设为不备份）
+  Future<int> setExcluded(List<String> ids, bool excluded) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.setExcluded$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids, excluded]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
   }
 }
 

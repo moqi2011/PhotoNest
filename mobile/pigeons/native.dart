@@ -69,15 +69,20 @@ class BackupCounts {
     required this.pending,
     required this.inFlight,
     required this.failed,
+    required this.excluded,
     required this.doneBytes,
   });
 
+  /// 要备份的项目数（不含“不备份”的）
   int total;
   int done;
   int skipped;
   int pending;
   int inFlight;
   int failed;
+
+  /// 用户选了“不备份”的（不计入 total 与其他各项）
+  int excluded;
   int doneBytes;
 }
 
@@ -88,13 +93,18 @@ class UploadProgress {
     required this.chunksDone,
     required this.chunksTotal,
     this.bytes,
+    this.localIdentifier,
   });
 
+  /// 上传会话 ID
   String id;
   String title;
   int chunksDone;
   int chunksTotal;
   int? bytes;
+
+  /// 对应的照片（相册网格里显示上传进度）
+  String? localIdentifier;
 }
 
 class ScanCounts {
@@ -168,6 +178,53 @@ class FailedItem {
   int? retryAtMs;
 }
 
+/// 相册网格里每一项的备份状态
+enum ItemBackupState {
+  pending,
+
+  /// 正在核对、导出或上传
+  inFlight,
+  done,
+  failed,
+
+  /// 服务端已彻底删除，不再上传
+  skipped,
+
+  /// 用户选了“不备份”
+  excluded,
+}
+
+/// 相册网格的一项（本地数据库中的记录，即备份范围内的照片与视频）
+class GridItem {
+  GridItem({
+    required this.id,
+    required this.mediaType,
+    this.createdAtMs,
+    required this.isLive,
+    required this.state,
+    this.error,
+  });
+
+  /// PHAsset.localIdentifier
+  String id;
+
+  /// photo / video / live_photo
+  String mediaType;
+  int? createdAtMs;
+  bool isLive;
+  ItemBackupState state;
+
+  /// 失败原因
+  String? error;
+}
+
+class GridPage {
+  GridPage({required this.total, required this.items});
+
+  int total;
+  List<GridItem> items;
+}
+
 @HostApi()
 abstract class BackupApi {
   @async
@@ -191,6 +248,18 @@ abstract class BackupApi {
 
   @async
   void resetLocalRecords();
+
+  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
+  @async
+  GridPage items(int offset, int limit);
+
+  /// “立即备份”：恢复“不备份”的、失败的立即重试，并排到最前面，然后开始备份。返回要处理的数量（已备份的不算）
+  @async
+  int backUpNow(List<String> ids);
+
+  /// “不备份” / 恢复备份，返回改动的数量（已备份的不会设为不备份）
+  @async
+  int setExcluded(List<String> ids, bool excluded);
 }
 
 // ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@ BackupCounts counts({int total = 0, int done = 0, int skipped = 0, int pending =
   skipped: skipped,
   pending: pending,
   inFlight: 0,
+  excluded: 0,
   failed: failed,
   doneBytes: 0,
 );
@@ -101,5 +102,12 @@ void main() {
     expect(retryText(item(const Duration(minutes: 59, seconds: 30)), now), '1 小时后自动重试（已失败 3 次）');
     expect(retryText(item(const Duration(hours: 2)), now), '2 小时后自动重试（已失败 3 次）');
     expect(retryText(item(const Duration(days: 2)), now), '2026-12-11 18:00 自动重试（已失败 3 次）');
+  });
+
+  test('网格上方状态行的补充', () {
+    expect(statusDetails(counts(total: 5, done: 4, skipped: 1)), '5 项');
+    expect(statusDetails(counts(total: 5, done: 2, pending: 2, failed: 1)), '剩余 2 · 1 项失败');
+    expect(statusDetails(counts(total: 5, done: 4, failed: 1)), '');
+    expect(statusDetails(counts()), '');
   });
 }

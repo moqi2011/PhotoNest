@@ -65,12 +65,15 @@ flowchart LR
 | | `failedItems(limit) -> [FailedItem]` | |
 | | `retryFailed() -> Int` | |
 | | `resetLocalRecords()` | |
+| | `items(offset, limit) -> GridPage` | 备份页的相册网格：本地数据库中的记录（备份范围内的照片与视频），按拍摄时间从新到旧；每项有 id、类型、拍摄时间、状态（待备份 / 备份中 / 已备份 / 失败 / 服务端已删除 / 不备份）与失败原因 |
+| | `backUpNow(ids) -> Int` | “立即备份”：恢复不备份的、失败的立即重试，排到最前面（`priority`）并开始备份；返回要处理的数量 |
+| | `setExcluded(ids, excluded) -> Int` | “不备份” / 恢复备份；已备份的不会设为不备份。不备份的不再处理（已在上传的让它传完），不计入待备份、失败与 `total` |
 | `LibraryApi` | `authorization() -> Authorization` | `notDetermined / denied / restricted / limited / authorized` |
 | | `requestAuthorization() -> Authorization` | |
 | | `presentLimitedPicker()` | "部分照片"时调整可见照片 |
 | | `openSettings()` | 跳到系统设置 |
 | | `albums() -> [Album]` | 备份范围的相簿列表（id、标题、数量、是否系统分类、封面 id） |
-| | `thumbnail(localIdentifier, side) -> Bytes?` | 相簿封面，JPEG |
+| | `thumbnail(localIdentifier, side) -> Bytes?` | 相册网格与相簿封面，JPEG |
 | `DiagnosticsApi` | `logText() -> String`、`logFilePath() -> String` | 诊断日志页、分享 |
 
 耗时的方法在 Pigeon 中标为 `@async`，Swift 侧用 `async` 实现。
@@ -124,7 +127,8 @@ flowchart LR
 | 页面 | 内容 |
 | --- | --- |
 | 登录 | 内网地址、外网地址（可选）、用户名、密码 |
-| 备份 | 进度卡片（阶段、总进度、当前文件）、各状态数量、备份范围、正在上传的项目、提醒（无权限、部分照片、暂停原因、未选相簿）、开始 / 停止 |
+| 备份 | 本机相册的网格（类似系统“照片”），每格右下角是备份状态（✓ 已备份、云 待备份、进度环 上传中、! 失败、⊘ 服务端已删除，不备份的淡化并显示划掉的眼睛）。上方一行简短状态（“正在上传… 剩余 7”“全部照片已备份 240 项”），可停止 / 开始，点开是备份详情；提醒（无权限、部分照片、上一轮的错误）在它上面。照片默认都会自动备份；“选择”或长按进入多选，底部工具栏“立即备份”“不备份 / 恢复备份”；点一张显示状态、失败原因，可单独立即备份 / 重试 / 不备份 |
+| 备份详情 | 进度卡片（阶段、总进度、当前文件）、各状态数量（含不备份）、正在上传的项目、开始 / 停止 |
 | 失败列表 | 原因、下次重试时间、全部重试 |
 | 设置 | 账号与服务器、备份范围、自动备份、仅 Wi-Fi、仅充电、低电量暂停、屏幕常亮、清空本地记录、诊断日志、注销、版本 |
 | 备份范围 | 全部照片 / 选择的相簿（我的相簿、系统分类，封面与数量，可多选） |

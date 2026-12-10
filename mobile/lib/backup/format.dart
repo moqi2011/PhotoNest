@@ -89,3 +89,22 @@ String retryText(FailedItem item, DateTime now) {
   }
   return '$when自动重试（已失败 ${item.failures} 次）';
 }
+
+/// 相册网格中一项的状态
+String itemStateText(ItemBackupState state) => switch (state) {
+  ItemBackupState.pending => '等待备份',
+  ItemBackupState.inFlight => '正在备份',
+  ItemBackupState.done => '已备份',
+  ItemBackupState.failed => '备份失败',
+  ItemBackupState.skipped => '服务器上已彻底删除，不再备份',
+  ItemBackupState.excluded => '不备份',
+};
+
+/// 网格上方状态行的补充：剩余、失败数量，全部完成时显示总数。
+/// 只剩失败的项目时 [phaseText] 已经说了失败数量，不重复。
+String statusDetails(BackupCounts c) {
+  final remaining = c.pending + c.inFlight;
+  if (c.total > 0 && remaining + c.failed == 0) return '${c.done + c.skipped} 项';
+  if (remaining == 0) return '';
+  return ['剩余 $remaining', if (c.failed > 0) '${c.failed} 项失败'].join(' · ');
+}
