@@ -28,14 +28,14 @@ services:
       dockerfile: deploy/Dockerfile
       target: web-test
 
-  # iOS 业务代码（ios/PhotoNestKit）在 Linux 上的检查
+  # iOS 业务代码（mobile/native/PhotoNestKit）在 Linux 上的检查
   ios-test:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
       target: ios-test
 
-  # App 界面（app/，Flutter）的检查
+  # App 界面（mobile/，Flutter）的检查
   app-test:
     build:
       context: ..

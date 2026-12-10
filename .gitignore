@@ -36,8 +36,5 @@ web/dist/
 .ruff_cache/
 .pytest_cache/
 # Swift Package 构建产物
-ios/**/.build/
-ios/**/.swiftpm/
-# XcodeGen 生成的工程（ios/App/project.yml）
-ios/App/*.xcodeproj/
-ios/App/Sources/Info.plist
+mobile/native/**/.build/
+mobile/native/**/.swiftpm/

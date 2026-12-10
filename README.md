@@ -10,7 +10,7 @@ photonest/   项目配置；settings 分为 base / dev / prod / test
 deploy/      Dockerfile、Compose、Nginx；部署步骤见 deploy/README.md
 tests/       pytest 测试
 web/         Vue 3 前端；开发方式见 web/README.md
-ios/         iOS 的 Swift Package 与工具；开发方式见 ios/README.md
+mobile/      iOS App：Flutter 界面与原生代码（PhotoNestKit 在 mobile/native）；见 mobile/README.md
 docs/        设计文档
 ```
 

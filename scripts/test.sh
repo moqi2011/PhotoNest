@@ -6,9 +6,9 @@
 #   scripts/test.sh web                # Web 前端：npm run check
 #   scripts/test.sh web npm test       # Web 前端：只跑指定命令
 #   scripts/test.sh backup             # 数据库备份与恢复脚本（deploy/db-backup）
-#   scripts/test.sh ios                # iOS 业务代码（ios/PhotoNestKit）：接口代码一致、编译、单元测试
+#   scripts/test.sh ios                # iOS 业务代码（mobile/native/PhotoNestKit）：接口代码一致、编译、单元测试
 #   scripts/test.sh ios swift test --filter 分片   # iOS：只跑指定命令
-#   scripts/test.sh app                # App 界面（app/，Flutter）：生成代码一致、格式、静态检查、测试
+#   scripts/test.sh app                # App 界面（mobile/，Flutter）：生成代码一致、格式、静态检查、测试
 #   scripts/test.sh app flutter test test/format_test.dart
 #   scripts/test.sh e2e                # 端到端测试（Playwright），结果与截图在 web/e2e-results
 #   scripts/test.sh e2e npx playwright test -g 时间线

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 在 GitHub 的 macOS 机器上安装 Flutter（.github/workflows/ios.yml 调用）。
-# 版本与 deploy/Dockerfile 的 FLUTTER_VERSION、app/README.md 一致，三处一起升级。
+# 版本与 deploy/Dockerfile 的 FLUTTER_VERSION、mobile/README.md 一致，三处一起升级。
 set -euo pipefail
 version=3.50.2
 sha256=b68ccf5b6632f71ab0c8c7071e9e5017880933a311c164a51c7d03719f7d9578  # flutter_macos_arm64_${version}-stable.zip

@@ -1,9 +1,9 @@
 # PhotoNest App（界面，Flutter）
 
-App 的界面用 Flutter，相册、备份引擎、后台上传、Keychain 用 Swift（`ios/Runner/` 与 `../ios/PhotoNestKit`）。
+App 的界面用 Flutter，相册、备份引擎、后台上传、Keychain 用 Swift（`ios/Runner/` 与 `native/PhotoNestKit`）。
 分工、原生接口与开发方式见 `docs/07-App界面方案（Flutter）.md`，进度见 `docs/06-开发计划.md`。
 
-**Flutter 3.50.2**：版本写在 `deploy/Dockerfile`（`FLUTTER_VERSION`）、`ios/ci/install-flutter.sh` 与本文件三处，一起升级。
+**Flutter 3.50.2**：版本写在 `deploy/Dockerfile`（`FLUTTER_VERSION`）、`ci/install-flutter.sh` 与本文件三处，一起升级。
 
 ## 目录
 
@@ -22,6 +22,8 @@ ios/
   Runner/              原生代码：AppDelegate、Native/（AppController 与接口实现、生成的 Native.g.swift）、
                        AppServices、PhotoKitLibrary、BackgroundUploader；Info.plist（权限说明、后台模式、BGTask 标识）
 linux/                 Linux 桌面版，只用于在开发机上调界面
+native/                原生业务代码（PhotoNestKit 等 Swift Package，Linux 可测），见 native/README.md
+ci/                    CI 用的脚本：安装 Flutter、准备 ios 工程、选择模拟器、归档并上传 TestFlight
 tool/check.sh          Docker 中运行的检查；tool/make_icon.py 生成 App 图标与登录页 Logo
 ```
 

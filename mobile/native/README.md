@@ -2,7 +2,7 @@
 
 设计见 `docs/02-系统架构与技术选型.md` 第 3 节、`docs/03-核心流程设计.md` 第 2 节，任务见 `docs/06-开发计划.md` 第 5 节（M1b）。
 
-App 的界面是 Flutter，工程在 `app/`（见 `app/README.md` 与文档 07）；这里是原生的业务代码、CI 脚本与真机验证说明。
+App 的界面是 Flutter，工程在 `mobile/`（见 `mobile/README.md` 与文档 07）；这里是原生的业务代码与真机验证、TestFlight 说明；CI 脚本在 `mobile/ci/`。
 
 ## 目录
 
@@ -14,14 +14,11 @@ PhotoNestKit/        Swift Package：App 的业务代码
                      备份引擎（BackupEngine）、上传协调（UploadCoordinator）；PhotoKit/服务端/后台会话用协议注入
 Tools/               开发工具（swift-openapi-generator），不是 App 的依赖
 check-linux.sh       Linux 上的检查，在 Docker 中运行
-ci/                  CI 用的脚本：安装 Flutter、准备 app/ios 工程、选择模拟器、归档并上传 TestFlight
 ```
 
-App 本身（`app/ios/Runner/`）：`PhotoKitLibrary`、`BackgroundUploader` 是引擎协议的 Apple 实现，`AppServices`
+App 本身（`mobile/ios/Runner/`）：`PhotoKitLibrary`、`BackgroundUploader` 是引擎协议的 Apple 实现，`AppServices`
 把它们组装起来（后台唤醒时也用），`Native/` 把它们通过 Pigeon 接口提供给 Flutter 界面。
 
-```
-```
 
 ## 开发方式
 
@@ -34,10 +31,10 @@ scripts/test.sh ios swift test --filter 分片  # 只跑指定命令
 scripts/gen-ios-api.sh                       # 后端接口改动、运行 scripts/export-openapi.sh 之后重新生成接口代码
 ```
 
-- 依赖版本锁定在 `PhotoNestKit/Package.resolved`，改依赖后一并提交；CI 准备工程时复制给 Xcode 用（`ci/prepare-app.sh`）。
-- macOS 上的编译与模拟器测试在 `.github/workflows/ios.yml`，只在 `ios/`、`app/`、`docs/api/` 有改动时运行：
+- 依赖版本锁定在 `PhotoNestKit/Package.resolved`，改依赖后一并提交；CI 准备工程时复制给 Xcode 用（`mobile/ci/prepare-app.sh`）。
+- macOS 上的编译与模拟器测试在 `.github/workflows/ios.yml`，只在 `mobile/`、`docs/api/` 有改动时运行：
   PhotoNestKit 的测试在模拟器上跑一遍，再编译整个 App。
-- 权限说明、后台模式、BGTask 标识在 `app/ios/Runner/Info.plist` 中（文档 02 第 3.1 节）。
+- 权限说明、后台模式、BGTask 标识在 `mobile/ios/Runner/Info.plist` 中（文档 02 第 3.1 节）。
 - 测试用 Swift Testing（`import Testing`）。PhotoKit、网络等用协议抽象，测试中注入模拟实现（开发计划 M1b）。
 - 分片上传要走后台 URLSession 的"从文件上传"，不经过生成的客户端；分片的切分规则在 `ChunkPlan` 中，与服务端一致。
 - 生成的客户端要用 `Configuration.photoNest`：服务端的时间带微秒，默认配置解析不了。
@@ -60,7 +57,7 @@ App 用 HTTP 地址（与生产的内网地址一样，iOS 用 JWT）。上传�
 用同一账号登录（Web 的 Cookie 只走 HTTPS；自签证书，浏览器提示不安全时选继续访问。用 IP 访问时浏览器不发 SNI，
 所以这个端口由 `deploy/lan/lan-https.conf` 单独提供，不经过生产模板中拒绝未知域名的 server）。
 
-真机验证（开发计划 3.3 节），在 Mac 上装到 iPhone 后（`app/README.md` 的"在 Mac 上装到 iPhone"）：
+真机验证（开发计划 3.3 节），在 Mac 上装到 iPhone 后（`mobile/README.md` 的"在 Mac 上装到 iPhone"）：
 
 1. **登录**：内网地址填 `lan-server.sh` 打印的地址（第一次会询问本地网络权限，选允许）。
 2. **相册与导出**：允许访问所有照片后自动开始备份。在"设置 › 诊断日志"中看每个文件的导出耗时、是否从 iCloud 下载
@@ -73,17 +70,17 @@ App 用 HTTP 地址（与生产的内网地址一样，iOS 用 JWT）。上传�
 
 ## TestFlight
 
-推送到 main（且 `ios/`、`app/` 或 `docs/api/` 有改动）时，`.github/workflows/ios.yml` 在模拟器测试通过后归档 App 并上传到
+推送到 main（且 `mobile/` 或 `docs/api/` 有改动）时，`.github/workflows/ios.yml` 在模拟器测试通过后归档 App 并上传到
 TestFlight；也可以在 GitHub 的 Actions 页面选 iOS → Run workflow 手动上传。构建号是该 workflow 的运行序号。
 
 签名用 Xcode 的云端托管证书：归档时不签名，导出时 xcodebuild 用 App Store Connect API Key 向苹果申请分发证书并签名，
-证书和私钥不出现在仓库或 CI 里。脚本见 `ci/testflight.sh`。
+证书和私钥不出现在仓库或 CI 里。脚本见 `mobile/ci/testflight.sh`。
 
 ### 一次性准备（在苹果后台和 GitHub 上操作）
 
 1. **注册 App ID**：[Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list)
    → Identifiers → ＋ → App IDs → App，Bundle ID 选 Explicit，填 `io.github.moqi2011.PhotoNest`
-   （与 `app/ios/Runner.xcodeproj` 中的 `PRODUCT_BUNDLE_IDENTIFIER` 一致；要换就两边一起改）。不用勾选额外的 Capabilities。
+   （与 `mobile/ios/Runner.xcodeproj` 中的 `PRODUCT_BUNDLE_IDENTIFIER` 一致；要换就两边一起改）。不用勾选额外的 Capabilities。
 2. **创建 App 记录**：[App Store Connect](https://appstoreconnect.apple.com/apps) → App → ＋ 新建 App：
    平台 iOS，名称随意（在 App Store 上全局唯一，例如“PhotoNest 家庭相册”，只用于 TestFlight 也要唯一），
    主要语言简体中文，套装 ID 选上一步的 Bundle ID，SKU 随意（如 `photonest`）。

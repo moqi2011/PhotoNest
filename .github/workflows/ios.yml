@@ -5,9 +5,9 @@ name: iOS
 on:
   push:
     branches: [main]
-    paths: ["ios/**", "app/**", "docs/api/**", ".github/workflows/ios.yml"]
+    paths: ["mobile/**", "docs/api/**", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["ios/**", "app/**", "docs/api/**", ".github/workflows/ios.yml"]
+    paths: ["mobile/**", "docs/api/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -29,15 +29,15 @@ jobs:
           sw_vers
           xcodebuild -version
           command -v xcbeautify && xcbeautify --version
-          ios/ci/install-flutter.sh
+          mobile/ci/install-flutter.sh
 
       - name: 选择模拟器
         id: sim
-        run: echo "udid=$(ios/ci/simulator.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "udid=$(mobile/ci/simulator.sh)" >> "$GITHUB_OUTPUT"
 
       # PhotoNestKit 的测试在 iOS 模拟器上跑一遍：Linux 之外第一次在 Apple 平台上编译这些代码
       - name: PhotoNestKit 测试（iOS 模拟器）
-        working-directory: ios/PhotoNestKit
+        working-directory: mobile/native/PhotoNestKit
         run: |
           set -o pipefail
           xcodebuild test \
@@ -50,8 +50,8 @@ jobs:
       - name: 编译 App（iOS 模拟器）
         run: |
           set -o pipefail
-          ios/ci/prepare-app.sh simulator
-          cd app/ios
+          mobile/ci/prepare-app.sh simulator
+          cd mobile/ios
           xcodebuild build \
             -workspace Runner.xcworkspace \
             -scheme Runner \
@@ -69,7 +69,7 @@ jobs:
           retention-days: 7
 
   # 推送到 main（或在 Actions 页面手动运行）时，归档并上传到 TestFlight。
-  # 先在 Linux 上检查 Secrets：没配置时直接跳过，不去排队等 macOS 机器（见 ios/README.md 的"TestFlight"一节）。
+  # 先在 Linux 上检查 Secrets：没配置时直接跳过，不去排队等 macOS 机器（见 mobile/native/README.md 的"TestFlight"一节）。
   testflight-secrets:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -86,7 +86,7 @@ jobs:
           if [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_PRIVATE_KEY" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::没有配置 TestFlight 所需的 Secrets，跳过上传（见 ios/README.md）"
+            echo "::notice::没有配置 TestFlight 所需的 Secrets，跳过上传（见 mobile/native/README.md）"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -109,7 +109,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: 安装 Flutter
-        run: ios/ci/install-flutter.sh
+        run: mobile/ci/install-flutter.sh
 
       - name: 归档并上传 TestFlight
-        run: ios/ci/testflight.sh
+        run: mobile/ci/testflight.sh

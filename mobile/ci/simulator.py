@@ -1,4 +1,4 @@
-"""从 `xcrun simctl list devices available --json` 的输出中选模拟器（ios/ci/simulator.sh 调用）。
+"""从 `xcrun simctl list devices available --json` 的输出中选模拟器（ci/simulator.sh 调用）。
 
 选最新 iOS 运行时上第一台可用的 iPhone，UDID 输出到 stdout，名称输出到 stderr。
 兼容 macOS 自带的较旧 Python 3。

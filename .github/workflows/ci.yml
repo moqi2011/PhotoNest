@@ -35,7 +35,7 @@ jobs:
       - name: 接口类型、类型检查、lint、格式、单元测试、构建
         run: npm run check
 
-  # iOS 业务代码（ios/PhotoNestKit）在 Linux 上：接口代码与 OpenAPI 一致、编译、单元测试
+  # iOS 业务代码（mobile/native/PhotoNestKit）在 Linux 上：接口代码与 OpenAPI 一致、编译、单元测试
   ios-linux:
     runs-on: ubuntu-latest
     steps:
@@ -46,7 +46,7 @@ jobs:
         if: always()
         run: docker compose -f deploy/docker-compose.test.yml down --remove-orphans
 
-  # App 界面（app/，Flutter）：生成代码一致、格式、静态检查、测试
+  # App 界面（mobile/，Flutter）：生成代码一致、格式、静态检查、测试
   app:
     runs-on: ubuntu-latest
     steps:

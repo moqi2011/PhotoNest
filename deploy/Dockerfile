@@ -121,7 +121,7 @@ COPY web ./
 CMD ["npx", "playwright", "test"]
 
 # ---------------------------------------------------------------------------
-# iOS 业务代码（ios/PhotoNestKit）在 Linux 上的检查（scripts/test.sh ios）：
+# iOS 业务代码（mobile/native/PhotoNestKit）在 Linux 上的检查（scripts/test.sh ios）：
 # 生成的接口代码与 OpenAPI 文档一致、编译、单元测试。Swift 版本与 Xcode 26 一致。
 # 依赖 PhotoKit/UIKit 的部分只能在 macOS 上编译，见 CI 的 ios-macos 任务。
 
@@ -131,24 +131,24 @@ FROM swift:6.2-noble AS ios-test
 RUN apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev && rm -rf /var/lib/apt/lists/*
 
 # 接口代码生成工具（swift-openapi-generator），单独一层缓存
-WORKDIR /app/ios/Tools
-COPY ios/Tools/Package.swift ios/Tools/Package.resolved ./
+WORKDIR /app/mobile/native/Tools
+COPY mobile/native/Tools/Package.swift mobile/native/Tools/Package.resolved ./
 RUN swift build -c release --product swift-openapi-generator 2>&1 | tail -1
 # 业务代码的依赖
-WORKDIR /app/ios/PhotoNestKit
-COPY ios/PhotoNestKit/Package.swift ios/PhotoNestKit/Package.resolved ./
+WORKDIR /app/mobile/native/PhotoNestKit
+COPY mobile/native/PhotoNestKit/Package.swift mobile/native/PhotoNestKit/Package.resolved ./
 RUN swift package resolve
 COPY docs/api /app/docs/api
-COPY ios/check-linux.sh /app/ios/
-COPY ios/PhotoNestKit ./
-CMD ["/app/ios/check-linux.sh"]
+COPY mobile/native/check-linux.sh /app/mobile/native/
+COPY mobile/native/PhotoNestKit ./
+CMD ["/app/mobile/native/check-linux.sh"]
 
 # ---------------------------------------------------------------------------
-# App 界面（Flutter，app/，文档 07）
+# App 界面（Flutter，mobile/，文档 07）
 # ---------------------------------------------------------------------------
 # 格式、静态检查、单元测试与 Widget 测试，以及生成代码（Pigeon、接口客户端）一致。
 # 编译 iOS 只能在 macOS 上，见 .github/workflows/ios.yml。
-# Flutter 版本与 .github/workflows/ios.yml、app/README.md 一致，三处一起升级。
+# Flutter 版本与 .github/workflows/ios.yml、mobile/README.md 一致，三处一起升级。
 
 FROM debian:trixie-slim AS flutter
 ARG FLUTTER_VERSION=3.50.2
@@ -166,11 +166,11 @@ ENV PATH=/opt/flutter/bin:/opt/flutter/bin/cache/dart-sdk/bin:$PATH \
     PUB_CACHE=/opt/pub-cache
 
 FROM flutter AS app-test
-WORKDIR /app/app
+WORKDIR /app/mobile
 # 依赖单独一层缓存
-COPY app/pubspec.yaml app/pubspec.lock ./
+COPY mobile/pubspec.yaml mobile/pubspec.lock ./
 RUN flutter pub get
-COPY app ./
+COPY mobile ./
 CMD ["tool/check.sh"]
 
 # 在开发机上看界面：编译 Linux 桌面版（scripts/app-linux.sh），产物在宿主机上直接运行。

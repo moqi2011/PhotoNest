@@ -1,7 +1,7 @@
 // swift-tools-version: 6.2
 // PhotoNest iOS 的业务代码（文档 02 第 3 节：Core / Networking / Backup / UI 分包）。
 // 不依赖 UIKit/PhotoKit 的部分在 Linux 上也能编译和测试（scripts/test.sh ios），
-// App 工程（ios/App）引用这个包。
+// App 工程（mobile/ios/Runner.xcodeproj）引用这个包。
 import PackageDescription
 
 let package = Package(

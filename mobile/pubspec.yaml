@@ -1,5 +1,5 @@
 name: photonest
-description: PhotoNest 家庭相册备份 App（界面）。原生部分见 ios/Runner 与 ../ios/PhotoNestKit。
+description: PhotoNest 家庭相册备份 App（界面）。原生部分见 ios/Runner 与 native/PhotoNestKit。
 publish_to: none
 version: 0.1.0+1
 

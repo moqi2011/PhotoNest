@@ -237,7 +237,7 @@
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
 				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */,
-				C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../../ios/PhotoNestKit" */,
+				C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../native/PhotoNestKit" */,
 			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
@@ -672,9 +672,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../../ios/PhotoNestKit" */ = {
+		C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../native/PhotoNestKit" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../../ios/PhotoNestKit;
+			relativePath = ../native/PhotoNestKit;
 		};
 		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -685,17 +685,17 @@
 /* Begin XCSwiftPackageProductDependency section */
 		A48BB62DD042570EED747207 /* PhotoNestCore */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../../ios/PhotoNestKit" */;
+			package = C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../native/PhotoNestKit" */;
 			productName = PhotoNestCore;
 		};
 		257228A466FE6B940D6712EC /* PhotoNestAPI */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../../ios/PhotoNestKit" */;
+			package = C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../native/PhotoNestKit" */;
 			productName = PhotoNestAPI;
 		};
 		7D4C3666BB8BEE6FAE33DB05 /* PhotoNestBackup */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../../ios/PhotoNestKit" */;
+			package = C1D141029DFD2B251C31172D /* XCLocalSwiftPackageReference "../native/PhotoNestKit" */;
 			productName = PhotoNestBackup;
 		};
 		78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */ = {

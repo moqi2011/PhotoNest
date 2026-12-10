@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从 docs/api/openapi.yaml 生成 iOS 的接口代码（ios/PhotoNestKit/Sources/PhotoNestAPI/Generated/）。
+# 从 docs/api/openapi.yaml 生成 iOS 的接口代码（mobile/native/PhotoNestKit/Sources/PhotoNestAPI/Generated/）。
 # 后端接口改动、运行 scripts/export-openapi.sh 之后运行。生成的代码要提交，不要手改。
 #
 #   scripts/gen-ios-api.sh           # 重新生成
@@ -7,15 +7,15 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-out=ios/PhotoNestKit/Sources/PhotoNestAPI/Generated
-config=ios/PhotoNestKit/Sources/PhotoNestAPI/openapi-generator-config.yaml
+out=mobile/native/PhotoNestKit/Sources/PhotoNestAPI/Generated
+config=mobile/native/PhotoNestKit/Sources/PhotoNestAPI/openapi-generator-config.yaml
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# 以当前用户运行，生成工具的构建缓存在 ios/Tools/.build（已忽略）
+# 以当前用户运行，生成工具的构建缓存在 mobile/native/Tools/.build（已忽略）
 mkdir "$tmp/out"
 if ! docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -v "$PWD":/repo -v "$tmp/out":/out -w /repo/ios/Tools swift:6.2-noble \
+  -v "$PWD":/repo -v "$tmp/out":/out -w /repo/mobile/native/Tools swift:6.2-noble \
   swift run -c release --quiet swift-openapi-generator generate \
   /repo/docs/api/openapi.yaml --config "/repo/$config" --output-directory /out \
   >"$tmp/log" 2>&1; then

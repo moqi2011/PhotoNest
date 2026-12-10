@@ -49,7 +49,7 @@ flowchart LR
 
 ## 4. 原生接口（Pigeon）
 
-用 Pigeon 从一份 Dart 定义（`app/pigeons/native.dart`）生成 Dart 与 Swift 两边的类型安全代码，生成结果提交到仓库，CI 检查与定义一致（同 OpenAPI 生成代码的做法）。
+用 Pigeon 从一份 Dart 定义（`mobile/pigeons/native.dart`）生成 Dart 与 Swift 两边的类型安全代码，生成结果提交到仓库，CI 检查与定义一致（同 OpenAPI 生成代码的做法）。
 
 ### 4.1 Flutter 调原生（`@HostApi`）
 
@@ -106,7 +106,7 @@ flowchart LR
 
 | 领域 | 选型 | 说明 |
 | --- | --- | --- |
-| 版本 | Flutter 稳定版，版本号锁定在 Dockerfile、CI 与 `app/README.md` 三处，一起升级 | |
+| 版本 | Flutter 稳定版，版本号锁定在 Dockerfile、CI 与 `mobile/README.md` 三处，一起升级 | |
 | 状态管理 | Riverpod | 原生接口、接口客户端都以 Provider 注入，测试时替换为假实现 |
 | 路由 | go_router | 底部三个标签：备份、云端、设置 |
 | 接口客户端 | 从 `docs/api/openapi.yaml` 生成（OpenAPI Generator 的 dart-dio，Docker 镜像运行），生成结果提交，`scripts/gen-app-api.sh` 重新生成，测试检查一致 | 接口变更流程增加这一步 |
@@ -139,15 +139,15 @@ Web 端的做法是在预览图上叠一层 `live.mp4`（服务端转码好的�
 
 ## 6. 原生侧
 
-- `AppServices`、`PhotoKitLibrary`、`BackgroundUploader`、`AppDelegate` 的后台会话处理**基本不动**，从 `ios/App/Sources` 移到 Flutter 工程的 `app/ios/Runner/`。
+- `AppServices`、`PhotoKitLibrary`、`BackgroundUploader`、`AppDelegate` 的后台会话处理**基本不动**，从 `ios/App/Sources` 移到 Flutter 工程的 `mobile/ios/Runner/`。
 - `AppModel` 拆成第 4 节的几个接口实现（`SessionHost`、`BackupHost`、`LibraryHost`、`DiagnosticsHost`）加 `SnapshotPublisher`；`AppModel` 里"打开 App 时自动备份""回到前台重新探测地址""屏幕常亮"这些逻辑也移到原生，由 App 生命周期驱动，不依赖 Flutter 是否已经显示。
 - `AppDelegate` 继承 `FlutterAppDelegate`，`handleEventsForBackgroundURLSession` 照旧交给 `BackgroundUploader`。系统在后台唤醒 App 时 Flutter 引擎也会启动，但后台逻辑不调用 Dart。
-- `PhotoNestKit` 作为本地 Swift Package 加入 Runner 工程，位置不变（`ios/PhotoNestKit`），Linux 上的测试（`scripts/test.sh ios`）不变。
+- `PhotoNestKit` 作为本地 Swift Package 加入 Runner 工程，放在 `mobile/native/PhotoNestKit`（原 `ios/PhotoNestKit`，与 Flutter 工程合并到 `mobile/` 下），Linux 上的测试（`scripts/test.sh ios`）不变。
 
 ## 7. 目录与工程
 
 ```text
-app/                         Flutter 工程
+mobile/                      Flutter 工程（App 的全部代码）
 ├── lib/
 │   ├── main.dart
 │   ├── native/              Pigeon 生成的 Dart 代码 + 假实现（Linux 调试、测试用）
@@ -156,12 +156,12 @@ app/                         Flutter 工程
 │   └── common/              图片缓存、ThumbHash、主题
 ├── pigeons/native.dart      原生接口定义
 ├── test/                    单元测试、Widget 测试
-└── ios/
-    ├── Runner.xcodeproj     提交到仓库（不再用 XcodeGen）
-    ├── Runner/              原生代码：接口实现、AppServices、PhotoKitLibrary、BackgroundUploader、Info.plist、图标
-    └── Flutter/*.xcconfig   签名、Bundle ID 等设置写在 xcconfig 里，尽量不改 pbxproj
-ios/PhotoNestKit/            不变
-ios/ci/                      testflight.sh 等，改为编译 app/ios
+├── ios/
+│   ├── Runner.xcodeproj     提交到仓库（不再用 XcodeGen）
+│   ├── Runner/              原生代码：接口实现、AppServices、PhotoKitLibrary、BackgroundUploader、Info.plist、图标
+│   └── Flutter/*.xcconfig   签名、Bundle ID 等设置写在 xcconfig 里，尽量不改 pbxproj
+├── native/                  PhotoNestKit（Swift Package，Linux 可测）、接口代码生成工具
+└── ci/                      安装 Flutter、准备工程、testflight.sh 等
 ```
 
 **为什么不再用 XcodeGen**：Flutter 用 Swift Package Manager 管理插件时，会自己往 `Runner.xcodeproj` 里加依赖，XcodeGen 重新生成会把它冲掉（CocoaPods 已停止接收新版本，不考虑）。所以工程文件提交到仓库，常改的设置放在 xcconfig 中，在 Linux 上也能改。
@@ -173,14 +173,14 @@ ios/ci/                      testflight.sh 等，改为编译 app/ios
 | 改界面 | **这台 Linux**：`flutter run -d linux`，原生接口用假实现 | 假实现直接用 Dart 调服务端登录（连 `scripts/lan-server.sh` 的服务器），所以云端浏览是真实数据；备份页显示模拟的进度。热重载，不需要 Mac |
 | 自动测试 | Docker（新的 `app-test` 镜像，Flutter 版本锁定），`scripts/test.sh app` | `dart format` 检查、`flutter analyze`、`flutter test`、Pigeon 与接口客户端生成代码一致；CI 新增 `app` 任务 |
 | 真机调试 | **你的 Mac**：iPhone 连上后 `flutter run` | 真实原生接口，同样可以热重载 |
-| macOS CI | `.github/workflows/ios.yml` | 安装同版本 Flutter，`flutter build ios --no-codesign`；PhotoNestKit 模拟器测试不变；触发路径加上 `app/` |
+| macOS CI | `.github/workflows/ios.yml` | 安装同版本 Flutter，`flutter build ios --no-codesign`；PhotoNestKit 模拟器测试不变；触发路径加上 `mobile/` |
 | TestFlight | 推送到 main | `flutter build ios --release --config-only` 生成配置后，沿用现在 `testflight.sh` 的 xcodebuild 归档、云端托管证书签名、上传 |
 
 Linux 桌面运行需要在这台电脑上装 Flutter SDK 和 GTK 开发库（只用于调界面，自动测试仍在 Docker 里）。
 
 ## 9. 实施步骤
 
-1. **骨架**：创建 `app/`，Pigeon 接口、原生实现（包装现有 `AppServices`）、假实现；登录页和备份页；`scripts/test.sh app`、CI、TestFlight 跑通。完成后删除 SwiftUI 界面与 XcodeGen 配置。
+1. **骨架**：创建 `mobile/`，Pigeon 接口、原生实现（包装现有 `AppServices`）、假实现；登录页和备份页；`scripts/test.sh app`、CI、TestFlight 跑通。完成后删除 SwiftUI 界面与 XcodeGen 配置。
 2. **备份相关页面**：设置、备份范围、失败列表、诊断日志。至此功能与现在的 SwiftUI 版本相同。
 3. **云端浏览**：网格（按月统计、ThumbHash、缓存、捏合缩放）、大图（缩放、视频、Live Photo）。
 4. 继续 M1b 剩下的原生部分：BGTask、增量扫描、相册变化监听、上传速度。

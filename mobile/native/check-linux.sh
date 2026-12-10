@@ -2,13 +2,13 @@
 # PhotoNestKit 在 Linux 上的检查，在 Dockerfile 的 ios-test 镜像中运行（scripts/test.sh ios）。
 set -euo pipefail
 
-cd /app/ios/PhotoNestKit
+cd /app/mobile/native/PhotoNestKit
 
 echo "==> 生成的接口代码与 docs/api/openapi.yaml 一致"
 out=$(mktemp -d)
-(cd /app/ios/Tools && swift run -c release --skip-build swift-openapi-generator generate \
+(cd /app/mobile/native/Tools && swift run -c release --skip-build swift-openapi-generator generate \
   /app/docs/api/openapi.yaml \
-  --config /app/ios/PhotoNestKit/Sources/PhotoNestAPI/openapi-generator-config.yaml \
+  --config /app/mobile/native/PhotoNestKit/Sources/PhotoNestAPI/openapi-generator-config.yaml \
   --output-directory "$out" >/dev/null 2>&1)
 if ! diff -r -q "$out" Sources/PhotoNestAPI/Generated; then
   echo "PhotoNestAPI/Generated 与 docs/api/openapi.yaml 不一致，请运行 scripts/gen-ios-api.sh" >&2

@@ -1,6 +1,6 @@
 """生成 App 图标（1024×1024，不透明）：蓝绿渐变背景上叠放的三张照片，最上面一张画着山和太阳。
 
-    docker run --rm -v "$PWD/app:/app" python:3.12-slim \
+    docker run --rm -v "$PWD/mobile:/app" python:3.12-slim \
       sh -c "pip -q install pillow && python /app/tool/make_icon.py"
 """
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 归档 App（app/ios，Flutter 工程）并上传到 TestFlight（.github/workflows/ios.yml 的 testflight 任务调用）。
+# 归档 App（mobile/ios，Flutter 工程）并上传到 TestFlight（.github/workflows/ios.yml 的 testflight 任务调用）。
 #
-# 需要的环境变量（来自 GitHub Secrets，见 ios/README.md）：
+# 需要的环境变量（来自 GitHub Secrets，见 native/README.md）：
 #   APPLE_TEAM_ID              开发者团队 ID
 #   ASC_KEY_ID                 App Store Connect API Key 的 Key ID
 #   ASC_ISSUER_ID              Issuer ID
@@ -31,7 +31,7 @@ auth=(
 
 echo "==> 准备工程（构建号 $BUILD_NUMBER）"
 "$ci/prepare-app.sh" release "$BUILD_NUMBER"
-cd "$ci/../../app/ios"
+cd "$ci/../ios"
 
 echo "==> 归档"
 xcodebuild archive \
