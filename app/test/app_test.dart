@@ -1,0 +1,125 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:photonest/app.dart';
+import 'package:photonest/native/bridge.dart';
+import 'package:photonest/native/fake.dart';
+import 'package:photonest/settings/settings_page.dart';
+import 'package:photonest/state.dart';
+
+/// 登录不发网络请求：密码为 right 时成功
+class StubSession extends SessionApi {
+  SessionInfo? session;
+  LoginRequest? lastRequest;
+
+  @override
+  Future<SessionInfo?> current() async => session;
+
+  @override
+  Future<SessionInfo> login(LoginRequest request) async {
+    lastRequest = request;
+    if (request.password != 'right') {
+      throw PlatformException(code: 'invalid_credentials', message: '用户名或密码错误');
+    }
+    return session = SessionInfo(username: request.username, serverUrl: request.lanUrl, lanUrl: request.lanUrl);
+  }
+
+  @override
+  Future<void> logout() async => session = null;
+
+  @override
+  Future<String> accessToken(bool forceRefresh) async => 'token';
+}
+
+Future<(NativeBridge, StubSession)> pumpApp(WidgetTester tester, {SessionInfo? session}) async {
+  final fake = fakeNative(tick: const Duration(milliseconds: 10));
+  final stub = StubSession()..session = session;
+  final native = NativeBridge(
+    session: stub,
+    backup: fake.backup,
+    library: fake.library,
+    diagnostics: fake.diagnostics,
+    events: fake.events,
+  );
+  await tester.pumpWidget(
+    ProviderScope(overrides: [nativeProvider.overrideWithValue(native)], child: const PhotoNestApp()),
+  );
+  await tester.pumpAndSettle();
+  return (native, stub);
+}
+
+/// 测试窗口较小，先滚动到可见再点
+Future<void> tapText(WidgetTester tester, String text) async {
+  final finder = find.text(text).last;
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('登录：密码错误时显示原生给的提示，正确后进入备份页', (tester) async {
+    final (_, stub) = await pumpApp(tester);
+
+    expect(find.text('登录'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, '内网地址'), ' http://192.168.1.10:8080 ');
+    await tester.enterText(find.widgetWithText(TextField, '用户名'), 'ios');
+    await tester.enterText(find.widgetWithText(TextField, '密码'), 'wrong');
+    await tapText(tester, '登录');
+    expect(find.text('用户名或密码错误'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextField, '密码'), 'right');
+    await tapText(tester, '登录');
+
+    expect(stub.lastRequest!.lanUrl, 'http://192.168.1.10:8080');
+    expect(stub.lastRequest!.wanUrl, isNull);
+    expect(find.text('尚未开始备份'), findsOneWidget);
+  });
+
+  testWidgets('备份页：先请求相册权限，开始后显示原生推送的进度', (tester) async {
+    await pumpApp(
+      tester,
+      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+    );
+
+    expect(find.text('需要访问相册才能备份照片。'), findsOneWidget);
+    await tester.tap(find.text('允许访问'));
+    await tester.pumpAndSettle();
+    expect(find.text('需要访问相册才能备份照片。'), findsNothing);
+
+    await tester.tap(find.text('开始备份'));
+    // 模拟进度：扫描、核对之后开始准备第一个文件
+    await tester.pump(const Duration(milliseconds: 35));
+    expect(find.text('正在准备 IMG_0001.HEIC'), findsOneWidget);
+    expect(find.text('停止'), findsOneWidget);
+
+    await tester.tap(find.text('停止'));
+    await tester.pumpAndSettle();
+    expect(find.text('开始备份'), findsOneWidget);
+  });
+
+  testWidgets('设置：修改开关交给原生保存；退出登录回到登录页', (tester) async {
+    final (native, _) = await pumpApp(
+      tester,
+      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+    );
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+
+    expect((await native.backup.settings()).wifiOnly, isTrue);
+    await tester.tap(find.text('仅在 Wi-Fi 下备份'));
+    await tester.pumpAndSettle();
+    expect((await native.backup.settings()).wifiOnly, isFalse);
+
+    // 列表按需构建，先滚到底部让按钮出现
+    await tester.scrollUntilVisible(
+      find.text('退出登录'),
+      200,
+      scrollable: find.descendant(of: find.byType(SettingsPage), matching: find.byType(Scrollable)),
+    );
+    await tapText(tester, '退出登录');
+    await tapText(tester, '退出登录'); // 确认对话框
+    expect(find.text('登录'), findsOneWidget);
+  });
+}

@@ -46,6 +46,17 @@ jobs:
         if: always()
         run: docker compose -f deploy/docker-compose.test.yml down --remove-orphans
 
+  # App 界面（app/，Flutter）：生成代码一致、格式、静态检查、测试
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: flutter analyze + flutter test
+        run: docker compose -f deploy/docker-compose.test.yml run --rm --build app-test
+      - name: 清理
+        if: always()
+        run: docker compose -f deploy/docker-compose.test.yml down --remove-orphans
+
   # 端到端测试：与生产相同的 Nginx 配置、生产配置的 Django、构建好的前端
   e2e:
     runs-on: ubuntu-latest

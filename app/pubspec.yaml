@@ -1,0 +1,25 @@
+name: photonest
+description: PhotoNest 家庭相册备份 App（界面）。原生部分见 ios/Runner 与 ../ios/PhotoNestKit。
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.11.1
+  flutter_riverpod: ^3.5.0
+  material_ui: ^1.13.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  pigeon: ^30.0.4
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo.png

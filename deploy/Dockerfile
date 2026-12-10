@@ -142,3 +142,41 @@ COPY docs/api /app/docs/api
 COPY ios/check-linux.sh /app/ios/
 COPY ios/PhotoNestKit ./
 CMD ["/app/ios/check-linux.sh"]
+
+# ---------------------------------------------------------------------------
+# App 界面（Flutter，app/，文档 07）
+# ---------------------------------------------------------------------------
+# 格式、静态检查、单元测试与 Widget 测试，以及生成代码（Pigeon、接口客户端）一致。
+# 编译 iOS 只能在 macOS 上，见 .github/workflows/ios.yml。
+# Flutter 版本与 .github/workflows/ios.yml、app/README.md 一致，三处一起升级。
+
+FROM debian:trixie-slim AS flutter
+ARG FLUTTER_VERSION=3.50.2
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+    | tar -xJ -C /opt \
+    && git config --global --add safe.directory /opt/flutter \
+    && /opt/flutter/bin/flutter config --no-analytics --no-cli-animations \
+    && /opt/flutter/bin/dart --disable-analytics \
+    && /opt/flutter/bin/flutter precache --universal --no-android --no-ios --no-web --no-linux \
+    && /opt/flutter/bin/flutter --version
+ENV PATH=/opt/flutter/bin:/opt/flutter/bin/cache/dart-sdk/bin:$PATH \
+    PUB_CACHE=/opt/pub-cache
+
+FROM flutter AS app-test
+WORKDIR /app/app
+# 依赖单独一层缓存
+COPY app/pubspec.yaml app/pubspec.lock ./
+RUN flutter pub get
+COPY app ./
+CMD ["tool/check.sh"]
+
+# 在开发机上看界面：编译 Linux 桌面版（scripts/app-linux.sh），产物在宿主机上直接运行。
+# 与开发机同为 Debian trixie，链接的 GTK 等库宿主机上都有，不用在宿主机安装编译工具。
+FROM flutter AS app-linux
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN flutter config --enable-linux-desktop >/dev/null && flutter precache --linux

@@ -1,0 +1,267 @@
+// 原生接口定义（文档 07 第 4 节）。修改后运行 scripts/gen-app-native.sh 重新生成
+// lib/native/native.g.dart 与 ios/Runner/Native/Native.g.swift，不要手改生成的文件。
+//
+// 类型名与 PhotoNestKit 中的区分开（SessionInfo、BackupSettingsData……）：Swift 里它们在同一个模块。
+// 错误：原生抛出带 code 的错误，code 见各方法的说明。
+import 'package:pigeon/pigeon.dart';
+
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/native/native.g.dart',
+    dartOptions: DartOptions(),
+    swiftOut: 'ios/Runner/Native/Native.g.swift',
+    swiftOptions: SwiftOptions(errorClassName: 'NativeError'),
+    dartPackageName: 'photonest',
+  ),
+)
+// ---------------------------------------------------------------------------
+// 会话
+// ---------------------------------------------------------------------------
+class SessionInfo {
+  SessionInfo({required this.username, required this.serverUrl, required this.lanUrl, this.wanUrl});
+
+  String username;
+
+  /// 当前使用的地址（内网或外网，回到前台时原生重新探测）
+  String serverUrl;
+  String lanUrl;
+  String? wanUrl;
+}
+
+class LoginRequest {
+  LoginRequest({required this.lanUrl, this.wanUrl, required this.username, required this.password});
+
+  String lanUrl;
+  String? wanUrl;
+  String username;
+  String password;
+}
+
+@HostApi()
+abstract class SessionApi {
+  SessionInfo? current();
+
+  /// 失败时错误码：bad_address（地址格式不对）、unreachable（都连不上）、
+  /// invalid_credentials（用户名或密码错误）、login_locked（失败次数过多）、internal
+  @async
+  SessionInfo login(LoginRequest request);
+
+  /// 停止备份、取消上传、清除凭据与本地备份记录
+  @async
+  void logout();
+
+  /// 剩余有效期不足 60 秒或 forceRefresh 时先刷新；失败时错误码 not_logged_in
+  @async
+  String accessToken(bool forceRefresh);
+}
+
+// ---------------------------------------------------------------------------
+// 备份
+// ---------------------------------------------------------------------------
+
+enum BackupPhase { idle, scanning, checking, exporting, uploading, paused }
+
+class BackupCounts {
+  BackupCounts({
+    required this.total,
+    required this.done,
+    required this.skipped,
+    required this.pending,
+    required this.inFlight,
+    required this.failed,
+    required this.doneBytes,
+  });
+
+  int total;
+  int done;
+  int skipped;
+  int pending;
+  int inFlight;
+  int failed;
+  int doneBytes;
+}
+
+class UploadProgress {
+  UploadProgress({
+    required this.id,
+    required this.title,
+    required this.chunksDone,
+    required this.chunksTotal,
+    this.bytes,
+  });
+
+  String id;
+  String title;
+  int chunksDone;
+  int chunksTotal;
+  int? bytes;
+}
+
+class ScanCounts {
+  ScanCounts({required this.added, required this.modified, required this.removed});
+
+  int added;
+  int modified;
+  int removed;
+}
+
+class BackupSnapshot {
+  BackupSnapshot({
+    required this.phase,
+    required this.isRunning,
+    this.pauseReason,
+    this.lastError,
+    this.currentItem,
+    required this.counts,
+    required this.uploads,
+    this.lastScan,
+    this.finishedAtMs,
+  });
+
+  BackupPhase phase;
+  bool isRunning;
+  String? pauseReason;
+  String? lastError;
+
+  /// 正在导出（准备）的文件名
+  String? currentItem;
+  BackupCounts counts;
+  List<UploadProgress> uploads;
+  ScanCounts? lastScan;
+
+  /// 上一轮结束时间（毫秒时间戳）
+  int? finishedAtMs;
+}
+
+class BackupScopeData {
+  BackupScopeData({required this.allPhotos, required this.albumIds});
+
+  bool allPhotos;
+  List<String> albumIds;
+}
+
+class BackupSettingsData {
+  BackupSettingsData({
+    required this.autoBackup,
+    required this.wifiOnly,
+    required this.chargingOnly,
+    required this.pauseOnLowPower,
+    required this.keepScreenOn,
+    required this.scope,
+  });
+
+  bool autoBackup;
+  bool wifiOnly;
+  bool chargingOnly;
+  bool pauseOnLowPower;
+  bool keepScreenOn;
+  BackupScopeData scope;
+}
+
+class FailedItem {
+  FailedItem({required this.localIdentifier, this.title, this.error, required this.failures, this.retryAtMs});
+
+  String localIdentifier;
+  String? title;
+  String? error;
+  int failures;
+  int? retryAtMs;
+}
+
+@HostApi()
+abstract class BackupApi {
+  @async
+  BackupSnapshot snapshot();
+
+  void start();
+
+  void stop();
+
+  BackupSettingsData settings();
+
+  /// 备份范围改变时，原生决定是否立即按新范围重新扫描
+  void updateSettings(BackupSettingsData settings);
+
+  @async
+  List<FailedItem> failedItems(int limit);
+
+  /// 返回重新排队的数量，并开始备份
+  @async
+  int retryFailed();
+
+  @async
+  void resetLocalRecords();
+}
+
+// ---------------------------------------------------------------------------
+// 相册
+// ---------------------------------------------------------------------------
+
+enum PhotoAuthorization { notDetermined, denied, restricted, limited, authorized }
+
+class AlbumInfo {
+  AlbumInfo({required this.id, required this.title, required this.count, this.coverId, required this.isSmart});
+
+  String id;
+  String title;
+  int count;
+  String? coverId;
+
+  /// 系统分类（个人收藏、视频、截屏……），否则是用户建的相簿
+  bool isSmart;
+}
+
+@HostApi()
+abstract class LibraryApi {
+  PhotoAuthorization authorization();
+
+  /// 授权后原生自动开始备份（开着自动备份时）
+  @async
+  PhotoAuthorization requestAuthorization();
+
+  /// "部分照片"时调整可见的照片
+  void presentLimitedPicker();
+
+  /// 打开系统设置中本 App 的页面
+  void openSettings();
+
+  @async
+  List<AlbumInfo> albums();
+
+  /// 相簿封面，JPEG；本机没有时返回 null
+  @async
+  Uint8List? thumbnail(String localIdentifier, int side);
+}
+
+// ---------------------------------------------------------------------------
+// 诊断
+// ---------------------------------------------------------------------------
+
+@HostApi()
+abstract class DiagnosticsApi {
+  @async
+  String logText();
+
+  String logFilePath();
+
+  @async
+  void clearLog();
+
+  String appVersion();
+}
+
+// ---------------------------------------------------------------------------
+// 原生推送
+// ---------------------------------------------------------------------------
+
+@FlutterApi()
+abstract class NativeEvents {
+  /// 备份进行中每秒最多 2 次；没有变化不推送
+  void onSnapshot(BackupSnapshot snapshot);
+
+  /// 会话失效（null）或服务器地址切换
+  void onSessionChanged(SessionInfo? session);
+
+  /// 回到前台时相册权限可能已在系统设置中改变
+  void onAuthorizationChanged(PhotoAuthorization authorization);
+}

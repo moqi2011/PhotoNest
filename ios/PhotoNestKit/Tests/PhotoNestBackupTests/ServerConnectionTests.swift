@@ -107,6 +107,23 @@ struct ServerConnectionTests {
         #expect(transport.requests.count == 1)
     }
 
+    @Test("登录失败：密码错误与锁定分别报告，不保存凭据", arguments: [
+        (HTTPResponse.Status.unauthorized, ConnectionError.invalidCredentials),
+        (HTTPResponse.Status.tooManyRequests, ConnectionError.loginLocked),
+    ])
+    func loginRejected(status: HTTPResponse.Status, expected: ConnectionError) async throws {
+        let transport = RoutingTransport { _ in (status, #"{"error": {"code": "x", "message": "", "details": {}}}"#) }
+        let saved = Saved()
+        let connection = ServerConnection(
+            serverURL: server, transport: transport, credentials: nil, clock: { now },
+            onCredentialsChange: { saved.append($0) })
+
+        await #expect(throws: expected) {
+            try await connection.login(username: "ios", password: "wrong", device: .init(name: "iPhone"))
+        }
+        #expect(saved.values.isEmpty)
+    }
+
     @Test("Refresh Token 失效时清除凭据，要求重新登录")
     func refreshRejected() async throws {
         let transport = RoutingTransport { _ in

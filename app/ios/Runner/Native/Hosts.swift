@@ -1,0 +1,168 @@
+import Flutter
+import Foundation
+import Photos
+import PhotoNestBackup
+import PhotoNestCore
+import UIKit
+
+// 原生接口的实现（文档 07 第 4 节）。Pigeon 生成的代码在主线程调用同步方法、在 @MainActor 的 Task 中调用
+// 异步方法，这里转给 AppController。
+
+/// 把原生错误转成带 code 的 NativeError，Dart 侧按 code 处理
+private func nativeError(_ error: any Error) -> NativeError {
+    if let error = error as? NativeError { return error }
+    let code: String
+    switch error {
+    case LoginError.badAddress: code = "bad_address"
+    case LoginError.unreachable: code = "unreachable"
+    case ConnectionError.invalidCredentials: code = "invalid_credentials"
+    case ConnectionError.loginLocked: code = "login_locked"
+    case ConnectionError.notLoggedIn: code = "not_logged_in"
+    default: code = "internal"
+    }
+    return NativeError(code: code, message: error.localizedDescription, details: nil)
+}
+
+final class SessionHost: SessionApi {
+    private let controller: AppController
+
+    init(controller: AppController) { self.controller = controller }
+
+    func current() throws -> SessionInfo? {
+        MainActor.assumeIsolated { controller.session() }
+    }
+
+    func login(request: LoginRequest) async throws -> SessionInfo {
+        do {
+            return try await controller.login(request)
+        } catch {
+            throw nativeError(error)
+        }
+    }
+
+    func logout() async throws {
+        await controller.logout()
+    }
+
+    func accessToken(forceRefresh: Bool) async throws -> String {
+        guard let connection = await AppServices.shared.connections.current() else {
+            throw NativeError(code: "not_logged_in", message: "还没有登录", details: nil)
+        }
+        do {
+            return forceRefresh ? try await connection.refresh().access : try await connection.accessToken()
+        } catch {
+            // Refresh Token 失效时 ServerConnection 已清除凭据
+            await controller.pushSessionIfChanged()
+            throw nativeError(error)
+        }
+    }
+}
+
+final class BackupHost: BackupApi {
+    private let controller: AppController
+
+    init(controller: AppController) { self.controller = controller }
+
+    func snapshot() async throws -> BackupSnapshot {
+        await controller.snapshot()
+    }
+
+    func start() throws {
+        MainActor.assumeIsolated { controller.startBackup() }
+    }
+
+    func stop() throws {
+        MainActor.assumeIsolated { controller.stopBackup() }
+    }
+
+    func settings() throws -> BackupSettingsData {
+        MainActor.assumeIsolated { controller.settings.native }
+    }
+
+    func updateSettings(settings: BackupSettingsData) throws {
+        MainActor.assumeIsolated { controller.update(settings: BackupSettings(settings)) }
+    }
+
+    func failedItems(limit: Int64) async throws -> [FailedItem] {
+        let items = (try? AppServices.shared.store.failedItems(limit: Int(limit))) ?? []
+        return items.map {
+            FailedItem(
+                localIdentifier: $0.localIdentifier, title: $0.title, error: $0.lastError, failures: Int64($0.failures),
+                retryAtMs: $0.retryAt.map { Int64($0.timeIntervalSince1970 * 1000) })
+        }
+    }
+
+    func retryFailed() async throws -> Int64 {
+        Int64(await controller.retryFailed())
+    }
+
+    func resetLocalRecords() async throws {
+        await controller.resetLocalRecords()
+    }
+}
+
+final class LibraryHost: LibraryApi {
+    private let controller: AppController
+
+    init(controller: AppController) { self.controller = controller }
+
+    func authorization() throws -> PhotoAuthorization {
+        MainActor.assumeIsolated {
+            controller.refreshAuthorization()
+            return PhotoKitLibrary.authorizationStatus().native
+        }
+    }
+
+    func requestAuthorization() async throws -> PhotoAuthorization {
+        await controller.requestAuthorization().native
+    }
+
+    func presentLimitedPicker() throws {
+        MainActor.assumeIsolated {
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            guard let root = scene?.keyWindow?.rootViewController else { return }
+            PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: root)
+        }
+    }
+
+    func openSettings() throws {
+        MainActor.assumeIsolated {
+            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+            UIApplication.shared.open(url)
+        }
+    }
+
+    func albums() async throws -> [AlbumInfo] {
+        // PhotoKit 的查询是同步的，相簿多时不要卡住主线程
+        let albums = await Task.detached { PhotoKitLibrary.albums() }.value
+        return albums.map {
+            AlbumInfo(id: $0.id, title: $0.title, count: Int64($0.count), coverId: $0.coverID, isSmart: $0.isSmart)
+        }
+    }
+
+    func thumbnail(localIdentifier: String, side: Int64) async throws -> FlutterStandardTypedData? {
+        let image = await PhotoKitLibrary.thumbnail(for: localIdentifier, side: CGFloat(side))
+        return image?.jpegData(compressionQuality: 0.8).map { FlutterStandardTypedData(bytes: $0) }
+    }
+}
+
+final class DiagnosticsHost: DiagnosticsApi {
+    static let version: String = {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
+    }()
+
+    private let log: EventLog
+
+    init(log: EventLog) { self.log = log }
+
+    func logText() async throws -> String { await log.contents() }
+
+    func logFilePath() throws -> String { log.fileURL.path }
+
+    func clearLog() async throws { await log.clear() }
+
+    func appVersion() throws -> String { Self.version }
+}

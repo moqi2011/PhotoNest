@@ -15,5 +15,9 @@ web/dist
 web/e2e-results
 ios/**/.build
 ios/**/.swiftpm
+app/build
+app/.dart_tool
+app/ios/Flutter/ephemeral
+app/ios/Pods
 deploy/.env
 .env

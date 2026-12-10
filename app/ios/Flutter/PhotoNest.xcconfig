@@ -1,0 +1,12 @@
+// PhotoNest 的构建设置（Debug.xcconfig、Release.xcconfig 都引入这个文件）。
+// 设置尽量写在这里而不是 project.pbxproj：在 Linux 上也能改，改动一目了然。
+// 权限与后台能力见 Runner/Info.plist（文档 02 第 3.1 节）。
+
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+// 只支持 iPhone
+TARGETED_DEVICE_FAMILY = 1
+// 自动签名；团队 ID 由 CI 传入（DEVELOPMENT_TEAM），发布时用 Xcode 云端托管的证书。
+// 本机调试：在 Local.xcconfig（不提交）中写 DEVELOPMENT_TEAM = 你的团队 ID
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"

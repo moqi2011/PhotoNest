@@ -41,12 +41,18 @@ enum JWT {
 
 public enum ConnectionError: Error, LocalizedError, Equatable {
     case notLoggedIn
+    /// 登录时用户名或密码错误（401）
+    case invalidCredentials
+    /// 登录失败次数过多，暂时锁定（429）
+    case loginLocked
     /// 服务端返回了意料之外的状态码；`detail` 是生成的客户端对响应的描述
     case unexpected(operation: String, detail: String)
 
     public var errorDescription: String? {
         switch self {
         case .notLoggedIn: "还没有登录"
+        case .invalidCredentials: "用户名或密码错误"
+        case .loginLocked: "登录失败次数过多，请稍后再试"
         case .unexpected(let operation, let detail): "\(operation) 失败：\(detail)"
         }
     }
@@ -126,7 +132,13 @@ public actor ServerConnection {
     ) async throws {
         let output = try await anonymous.authTokenCreate(
             body: .json(.init(username: username, password: password, device: device)))
-        guard case .created(let created) = output else { throw unexpected("登录", output) }
+        let created: Operations.AuthTokenCreate.Output.Created
+        switch output {
+        case .created(let value): created = value
+        case .undocumented(statusCode: 401, _): throw ConnectionError.invalidCredentials
+        case .undocumented(statusCode: 429, _): throw ConnectionError.loginLocked
+        default: throw unexpected("登录", output)
+        }
         let pair = try created.body.json
         update(Credentials(access: pair.access, refresh: pair.refresh, deviceID: pair.deviceId))
     }

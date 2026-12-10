@@ -1,13 +1,13 @@
 name: iOS
 
-# 只在 iOS 相关的改动时运行（macOS 运行环境比 Linux 慢得多）。
-# Linux 上的编译与单元测试在 ci.yml 的 ios-linux 任务中，每次都跑。
+# 只在 App 相关的改动时运行（macOS 运行环境比 Linux 慢得多）。
+# Linux 上的检查在 ci.yml 的 ios-linux（PhotoNestKit）与 app（Flutter 界面）任务中，每次都跑。
 on:
   push:
     branches: [main]
-    paths: ["ios/**", "docs/api/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "app/**", "docs/api/**", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["ios/**", "docs/api/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "app/**", "docs/api/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -28,32 +28,34 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
-          brew install xcodegen
-          xcodegen --version
           command -v xcbeautify && xcbeautify --version
+          ios/ci/install-flutter.sh
 
       - name: 选择模拟器
         id: sim
         run: echo "udid=$(ios/ci/simulator.sh)" >> "$GITHUB_OUTPUT"
 
-      - name: 生成工程
-        working-directory: ios/App
-        run: |
-          xcodegen generate
-          # 用 PhotoNestKit 锁定的依赖版本（与 Linux 上的测试一致），否则 Xcode 会重新解析到最新版本
-          resolved=PhotoNest.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
-          mkdir -p "$resolved"
-          cp ../PhotoNestKit/Package.resolved "$resolved/"
-
-      # 编译 App，并在 iOS 模拟器上跑 PhotoNestKit 的测试（scheme 的测试目标包含它们）：
-      # Linux 之外第一次在 Apple 平台上编译这些代码。模拟器构建不需要签名。
-      - name: 编译与测试（iOS 模拟器）
-        working-directory: ios/App
+      # PhotoNestKit 的测试在 iOS 模拟器上跑一遍：Linux 之外第一次在 Apple 平台上编译这些代码
+      - name: PhotoNestKit 测试（iOS 模拟器）
+        working-directory: ios/PhotoNestKit
         run: |
           set -o pipefail
           xcodebuild test \
-            -project PhotoNest.xcodeproj \
-            -scheme PhotoNest \
+            -scheme PhotoNestKit-Package \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath "$RUNNER_TEMP/PhotoNestKit.xcresult" \
+            | xcbeautify --renderer github-actions
+
+      # 编译 App（Flutter 界面 + 原生部分）。模拟器构建不需要签名
+      - name: 编译 App（iOS 模拟器）
+        run: |
+          set -o pipefail
+          ios/ci/prepare-app.sh simulator
+          cd app/ios
+          xcodebuild build \
+            -workspace Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Debug \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath "$RUNNER_TEMP/PhotoNest.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
@@ -106,14 +108,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 生成工程
-        working-directory: ios/App
-        run: |
-          brew install xcodegen
-          xcodegen generate
-          resolved=PhotoNest.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
-          mkdir -p "$resolved"
-          cp ../PhotoNestKit/Package.resolved "$resolved/"
+      - name: 安装 Flutter
+        run: ios/ci/install-flutter.sh
 
       - name: 归档并上传 TestFlight
         run: ios/ci/testflight.sh

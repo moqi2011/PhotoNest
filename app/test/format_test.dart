@@ -1,0 +1,70 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:photonest/backup/format.dart';
+import 'package:photonest/native/bridge.dart';
+
+BackupCounts counts({int total = 0, int done = 0, int skipped = 0, int pending = 0, int failed = 0}) => BackupCounts(
+  total: total,
+  done: done,
+  skipped: skipped,
+  pending: pending,
+  inFlight: 0,
+  failed: failed,
+  doneBytes: 0,
+);
+
+BackupSnapshot snapshot(
+  BackupPhase phase, {
+  BackupCounts? c,
+  List<UploadProgress> uploads = const [],
+  String? item,
+  String? reason,
+  int? finishedAtMs,
+}) => BackupSnapshot(
+  phase: phase,
+  isRunning: phase != BackupPhase.idle,
+  counts: c ?? counts(),
+  uploads: uploads,
+  currentItem: item,
+  pauseReason: reason,
+  finishedAtMs: finishedAtMs,
+);
+
+void main() {
+  group('阶段文字', () {
+    test('空闲时区分：全部已备份、后台上传中、尚未开始、已停止', () {
+      expect(phaseText(snapshot(BackupPhase.idle, c: counts(total: 3, done: 2, skipped: 1))), '全部照片已备份');
+      expect(
+        phaseText(
+          snapshot(
+            BackupPhase.idle,
+            c: counts(total: 3, pending: 3),
+            uploads: [UploadProgress(id: 'u', title: 'a', chunksDone: 1, chunksTotal: 2)],
+          ),
+        ),
+        '正在后台上传',
+      );
+      expect(phaseText(snapshot(BackupPhase.idle)), '尚未开始备份');
+      expect(phaseText(snapshot(BackupPhase.idle, c: counts(total: 3, pending: 3), finishedAtMs: 1)), '备份已停止');
+      // 有失败的不算全部完成
+      expect(phaseText(snapshot(BackupPhase.idle, c: counts(total: 3, done: 2, failed: 1), finishedAtMs: 1)), '备份已停止');
+    });
+
+    test('进行中显示当前文件与暂停原因', () {
+      expect(phaseText(snapshot(BackupPhase.exporting, item: 'IMG_0001.HEIC')), '正在准备 IMG_0001.HEIC');
+      expect(phaseText(snapshot(BackupPhase.paused, reason: '仅在充电时备份')), '仅在充电时备份');
+      expect(phaseText(snapshot(BackupPhase.checking)), '正在与服务器核对…');
+    });
+  });
+
+  test('进度：已备份与跳过的都算完成', () {
+    expect(progressFraction(counts()), 0);
+    expect(progressFraction(counts(total: 4, done: 1, skipped: 1, pending: 2)), 0.5);
+  });
+
+  test('字节数', () {
+    expect(formatBytes(512), '512 B');
+    expect(formatBytes(1500), '1.50 KB');
+    expect(formatBytes(1087993580), '1.09 GB');
+    expect(formatBytes(250000000), '250 MB');
+  });
+}

@@ -35,6 +35,13 @@ services:
       dockerfile: deploy/Dockerfile
       target: ios-test
 
+  # App 界面（app/，Flutter）的检查
+  app-test:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: app-test
+
   # 数据库备份与恢复脚本（deploy/db-backup）的测试，与生产的 db-backup 用同一镜像
   backup-test:
     image: pgvector/pgvector:pg16
