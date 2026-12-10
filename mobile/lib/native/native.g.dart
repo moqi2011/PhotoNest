@@ -100,7 +100,11 @@ enum BackupPhase { idle, scanning, checking, exporting, uploading, paused }
 
 /// 相册网格里每一项的备份状态
 enum ItemBackupState {
-  pending,
+  /// 没选、服务端也没有
+  notSelected,
+
+  /// 选了要备份，等待上传
+  queued,
 
   /// 正在核对、导出或上传
   inFlight,
@@ -109,9 +113,6 @@ enum ItemBackupState {
 
   /// 服务端已彻底删除，不再上传
   skipped,
-
-  /// 用户选了“不备份”
-  excluded,
 }
 
 enum PhotoAuthorization { notDetermined, denied, restricted, limited, authorized }
@@ -233,30 +234,36 @@ class BackupCounts {
     required this.pending,
     required this.inFlight,
     required this.failed,
-    required this.excluded,
+    required this.notSelected,
+    required this.selected,
     required this.doneBytes,
   });
 
-  /// 要备份的项目数（不含“不备份”的）
+  /// 相册中的全部
   int total;
 
+  /// 服务端已有（本机上传的，或核对发现已有的）
   int done;
 
   int skipped;
 
+  /// 选了要备份、等待上传
   int pending;
 
   int inFlight;
 
   int failed;
 
-  /// 用户选了“不备份”的（不计入 total 与其他各项）
-  int excluded;
+  /// 没选、服务端也没有
+  int notSelected;
+
+  /// 选了要备份的（含已完成的），算进度用
+  int selected;
 
   int doneBytes;
 
   List<Object?> _toList() {
-    return <Object?>[total, done, skipped, pending, inFlight, failed, excluded, doneBytes];
+    return <Object?>[total, done, skipped, pending, inFlight, failed, notSelected, selected, doneBytes];
   }
 
   Object encode() {
@@ -272,8 +279,9 @@ class BackupCounts {
       pending: result[3]! as int,
       inFlight: result[4]! as int,
       failed: result[5]! as int,
-      excluded: result[6]! as int,
-      doneBytes: result[7]! as int,
+      notSelected: result[6]! as int,
+      selected: result[7]! as int,
+      doneBytes: result[8]! as int,
     );
   }
 
@@ -292,7 +300,8 @@ class BackupCounts {
         _deepEquals(pending, other.pending) &&
         _deepEquals(inFlight, other.inFlight) &&
         _deepEquals(failed, other.failed) &&
-        _deepEquals(excluded, other.excluded) &&
+        _deepEquals(notSelected, other.notSelected) &&
+        _deepEquals(selected, other.selected) &&
         _deepEquals(doneBytes, other.doneBytes);
   }
 
@@ -302,7 +311,7 @@ class BackupCounts {
 
   @override
   String toString() {
-    return 'BackupCounts(total: $total, done: $done, skipped: $skipped, pending: $pending, inFlight: $inFlight, failed: $failed, excluded: $excluded, doneBytes: $doneBytes)';
+    return 'BackupCounts(total: $total, done: $done, skipped: $skipped, pending: $pending, inFlight: $inFlight, failed: $failed, notSelected: $notSelected, selected: $selected, doneBytes: $doneBytes)';
   }
 }
 
@@ -793,6 +802,62 @@ class GridPage {
   }
 }
 
+/// 云端相册（自己的）
+class CloudAlbum {
+  CloudAlbum({required this.id, required this.title, required this.assetCount, this.coverUrl});
+
+  String id;
+
+  String title;
+
+  int assetCount;
+
+  /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
+  String? coverUrl;
+
+  List<Object?> _toList() {
+    return <Object?>[id, title, assetCount, coverUrl];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CloudAlbum decode(Object result) {
+    result as List<Object?>;
+    return CloudAlbum(
+      id: result[0]! as String,
+      title: result[1]! as String,
+      assetCount: result[2]! as int,
+      coverUrl: result[3] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CloudAlbum || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(title, other.title) &&
+        _deepEquals(assetCount, other.assetCount) &&
+        _deepEquals(coverUrl, other.coverUrl);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CloudAlbum(id: $id, title: $title, assetCount: $assetCount, coverUrl: $coverUrl)';
+  }
+}
+
 class AlbumInfo {
   AlbumInfo({required this.id, required this.title, required this.count, this.coverId, required this.isSmart});
 
@@ -901,8 +966,11 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is GridPage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumInfo) {
+    } else if (value is CloudAlbum) {
       buffer.putUint8(143);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumInfo) {
+      buffer.putUint8(144);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -944,6 +1012,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 142:
         return GridPage.decode(readValue(buffer)!);
       case 143:
+        return CloudAlbum.decode(readValue(buffer)!);
+      case 144:
         return AlbumInfo.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1183,9 +1253,28 @@ class BackupApi {
     return pigeonVar_replyValue! as GridPage;
   }
 
-  /// “立即备份”：恢复“不备份”的、失败的立即重试，并排到最前面，然后开始备份。返回要处理的数量（已备份的不算）
-  Future<int> backUpNow(List<String> ids) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.backUpNow$pigeonVar_messageChannelSuffix';
+  /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；
+  /// 已备份的直接加入相册。返回要上传的数量（已备份的不算）
+  Future<int> backUp(List<String> ids, String? albumId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.backUp$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids, albumId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// 取消备份：还没开始上传的不再上传、不再加入相册；正在上传的让它传完。返回取消的数量
+  Future<int> cancel(List<String> ids) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.cancel$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -1200,23 +1289,54 @@ class BackupApi {
     );
     return pigeonVar_replyValue! as int;
   }
+}
 
-  /// “不备份” / 恢复备份，返回改动的数量（已备份的不会设为不备份）
-  Future<int> setExcluded(List<String> ids, bool excluded) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.setExcluded$pigeonVar_messageChannelSuffix';
+/// 云端相册：备份时选择目标相册
+class CloudApi {
+  /// Constructor for [CloudApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  CloudApi({BinaryMessenger? binaryMessenger, String messageChannelSuffix = ''})
+    : pigeonVar_binaryMessenger = binaryMessenger,
+      pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+  Future<List<CloudAlbum>> albums() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.albums$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids, excluded]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as int;
+    return (pigeonVar_replyValue! as List<Object?>).cast<CloudAlbum>();
+  }
+
+  Future<CloudAlbum> createAlbum(String title) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.createAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[title]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as CloudAlbum;
   }
 }
 

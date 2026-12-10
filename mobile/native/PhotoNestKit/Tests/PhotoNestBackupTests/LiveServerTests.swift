@@ -91,6 +91,7 @@ final class ImmediateScheduler: ChunkScheduler {
 /// 内容是真实 SHA-256 的模拟相册
 final class RandomLibrary: PhotoLibrary {
     let run = UUID().uuidString
+    let exports = Locked(0)
 
     func items() async throws -> [LibraryItem] {
         [
@@ -108,6 +109,7 @@ final class RandomLibrary: PhotoLibrary {
     }
 
     func export(_ localIdentifier: String, to directory: URL) async throws -> ExportedAsset {
+        exports.update { $0 += 1 }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         func file(_ name: String, _ role: String, _ bytes: Int) throws -> ExportedResource {
             let data = Data("\(localIdentifier) \(role)\n".utf8) + Data(repeating: 9, count: bytes)
@@ -127,7 +129,7 @@ final class RandomLibrary: PhotoLibrary {
 }
 
 extension LiveServerTests {
-    @Test("备份引擎：两项（普通照片、Live Photo 视频两个分片）上传并提交；再跑一次全部按 L2 跳过")
+    @Test("备份引擎：没选的不上传；选中两项（普通照片、Live Photo 视频两个分片）备份到新建的相册，传完加入相册；重装后按 L2 认出")
     func engineAgainstServer() async throws {
         let server = try #require(URL(string: environment["PHOTONEST_LIVE_SERVER"] ?? ""))
         let connection = ServerConnection(serverURL: server, credentials: nil, onCredentialsChange: { _ in })
@@ -149,6 +151,15 @@ extension LiveServerTests {
             library: library, store: store, coordinator: coordinator,
             exportDirectory: directory.appendingPathComponent("exports"), log: log, server: { connection })
 
+        // 第一轮只扫描、核对：服务端没有，也没选，不上传
+        await engine.start()
+        #expect(await engine.status.lastError == nil)
+        #expect(try store.summary().notSelected == 2)
+        #expect(library.exports.value == 0)
+
+        let album = try await connection.createAlbum(title: "集成测试 \(library.run)")
+        let ids = try store.page(offset: 0, limit: 10).map(\.localIdentifier)
+        #expect(try store.queue(ids, albumID: album.id, now: Date()) == 2)
         await engine.start()
         #expect(await engine.status.lastError == nil)
         for _ in 0..<100 where try store.summary().done < 2 {
@@ -157,6 +168,14 @@ extension LiveServerTests {
         let summary = try store.summary()
         let logText = await log.contents()
         #expect(summary.done == 2, "日志：\(logText)")
+        await engine.addCompletedToAlbums()
+        #expect(try store.pendingAlbumAdditions().isEmpty)
+        let albums = try await connection.albums()
+        #expect(albums.first { $0.id == album.id }?.assetCount == 2)
+        // 相册不存在时返回 false（404），不抛错
+        #expect(try await connection.addToAlbum("00000000-0000-7000-8000-000000000000", assetIDs: [
+            try #require(try store.item(ids[0])?.serverAssetID)
+        ]) == false)
 
         // 删掉本地记录（相当于重装 App），再跑一次：服务端按云标识（L2）认出来，不再导出
         try store.removeAll()

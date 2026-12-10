@@ -34,6 +34,11 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: ios-test
+    # LiveServerTests 用（mobile/native/README.md）；只在宿主机设置了时才传入，没设置时这组测试跳过
+    environment:
+      - PHOTONEST_LIVE_SERVER
+      - PHOTONEST_LIVE_USERNAME
+      - PHOTONEST_LIVE_PASSWORD
 
   # App 界面（mobile/，Flutter）的检查
   app-test:

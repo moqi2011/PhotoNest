@@ -41,14 +41,17 @@ final class AppServices: Sendable {
             chunkDirectory: directory.appendingPathComponent("chunks", isDirectory: true),
             book: UploadBook(fileURL: directory.appendingPathComponent("uploads.json")), store: store, log: log,
             scheduler: uploader, server: { await connections.current() as (any BackupServer)? })
-        uploader.configure(allowsCellular: !settings.value.wifiOnly) { tag, status, error, body in
-            await coordinator.chunkFinished(tag, status: status, error: error, body: body)
-        }
-        engine = BackupEngine(
+        let engine = BackupEngine(
             library: PhotoKitLibrary(log: log, scope: { settings.value.scope }), store: store, coordinator: coordinator,
             exportDirectory: directory.appendingPathComponent("exports", isDirectory: true), log: log,
             pauseReason: { await Self.pauseReason(settings: settings.value, network: network) },
             server: { await connections.current() as (any BackupServer)? })
+        uploader.configure(allowsCellular: !settings.value.wifiOnly) { tag, status, error, body in
+            await coordinator.chunkFinished(tag, status: status, error: error, body: body)
+            // 传完的照片选了目标相册时加入相册（后台唤醒时也在这里完成）
+            await engine.addCompletedToAlbums()
+        }
+        self.engine = engine
 
         self.directory = directory
         self.log = log

@@ -43,11 +43,11 @@ class SettingsPage extends ConsumerWidget {
         if (settings != null)
           Section(
             header: '备份',
-            footer: '“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。首次备份照片较多时，建议打开“屏幕常亮”并接上电源。',
+            footer: '在备份页选好照片和目标相册后，照片在后台上传；打开 App 时也会继续上传没传完的，并核对哪些照片服务器上已有。“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。',
             children: [
               _ScopeTile(scope: settings.scope),
               SwitchTile(
-                title: '打开 App 时自动备份',
+                title: '打开 App 时继续备份',
                 value: settings.autoBackup,
                 onChanged: (v) => controller.change((s) => s.autoBackup = v),
               ),

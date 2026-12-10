@@ -219,6 +219,42 @@ public actor ServerConnection {
         }
     }
 
+    /// 自己的云端相册（备份时选择目标相册）
+    public func albums() async throws -> [Components.Schemas.Album] {
+        var result: [Components.Schemas.Album] = []
+        var page = 1
+        while true {
+            let output = try await authorized.albumsList(query: .init(page: page, pageSize: 200, scope: .mine))
+            guard case .ok(let ok) = output else { throw unexpected("读取云端相册", output) }
+            let body = try ok.body.json
+            result += body.results
+            guard body.next != nil, !body.results.isEmpty else { return result }
+            page += 1
+        }
+    }
+
+    public func createAlbum(title: String) async throws -> Components.Schemas.Album {
+        let output = try await authorized.albumsCreate(body: .json(.init(title: title)))
+        guard case .created(let created) = output else { throw unexpected("新建相册", output) }
+        return try created.body.json
+    }
+
+    /// 把已备份的照片加入相册；相册不存在（已在别处删除）或有照片不存在时返回 false
+    public func addToAlbum(_ albumID: String, assetIDs: [String]) async throws -> Bool {
+        // 服务端每次最多 1000 项
+        for start in stride(from: 0, to: assetIDs.count, by: 1000) {
+            let batch = Array(assetIDs[start..<min(start + 1000, assetIDs.count)])
+            let output = try await authorized.albumsAssetsCreate(
+                path: .init(id: albumID), body: .json(.init(assetIds: batch)))
+            switch output {
+            case .ok: continue
+            case .undocumented(statusCode: 404, _): return false
+            default: throw unexpected("加入相册", output)
+            }
+        }
+        return true
+    }
+
     public func upload(id: String) async throws -> Components.Schemas.UploadSession {
         let output = try await authorized.uploadsRetrieve(path: .init(id: id))
         guard case .ok(let ok) = output else { throw unexpected("查询上传会话", output) }

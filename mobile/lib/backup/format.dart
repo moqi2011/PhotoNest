@@ -5,8 +5,12 @@ import '../native/bridge.dart';
 String phaseText(BackupSnapshot s) {
   switch (s.phase) {
     case BackupPhase.idle:
-      final remaining = s.counts.pending + s.counts.inFlight + s.counts.failed;
-      if (s.counts.total > 0 && remaining == 0) return '全部照片已备份';
+      final c = s.counts;
+      final remaining = c.pending + c.inFlight + c.failed;
+      if (c.total > 0 && remaining == 0) {
+        if (c.notSelected == 0) return '全部照片已备份';
+        return c.selected > 0 ? '选中的照片已全部备份' : '选择照片开始备份';
+      }
       if (s.uploads.isNotEmpty) return '正在后台上传';
       if (s.finishedAtMs == null) return '尚未开始备份';
       // 跑完一轮、只剩失败的项目（会按间隔自动重试）
@@ -25,10 +29,11 @@ String phaseText(BackupSnapshot s) {
   }
 }
 
-/// 已备份（含服务器上已有而跳过的）占全部的比例
+/// 选了要备份的当中已处理完的比例
 double progressFraction(BackupCounts c) {
-  if (c.total == 0) return 0;
-  return ((c.done + c.skipped) / c.total).clamp(0.0, 1.0);
+  if (c.selected == 0) return 0;
+  final remaining = c.pending + c.inFlight + c.failed;
+  return ((c.selected - remaining) / c.selected).clamp(0.0, 1.0);
 }
 
 String formatBytes(int bytes) {
@@ -92,19 +97,19 @@ String retryText(FailedItem item, DateTime now) {
 
 /// 相册网格中一项的状态
 String itemStateText(ItemBackupState state) => switch (state) {
-  ItemBackupState.pending => '等待备份',
+  ItemBackupState.notSelected => '未备份',
+  ItemBackupState.queued => '等待上传',
   ItemBackupState.inFlight => '正在备份',
   ItemBackupState.done => '已备份',
   ItemBackupState.failed => '备份失败',
   ItemBackupState.skipped => '服务器上已彻底删除，不再备份',
-  ItemBackupState.excluded => '不备份',
 };
 
-/// 网格上方状态行的补充：剩余、失败数量，全部完成时显示总数。
+/// 网格上方状态行的补充：剩余、失败数量；没有要上传的时显示已备份多少。
 /// 只剩失败的项目时 [phaseText] 已经说了失败数量，不重复。
 String statusDetails(BackupCounts c) {
   final remaining = c.pending + c.inFlight;
-  if (c.total > 0 && remaining + c.failed == 0) return '${c.done + c.skipped} 项';
+  if (remaining == 0 && c.failed == 0) return c.total == 0 ? '' : '已备份 ${c.done + c.skipped} / ${c.total}';
   if (remaining == 0) return '';
   return ['剩余 $remaining', if (c.failed > 0) '${c.failed} 项失败'].join(' · ');
 }

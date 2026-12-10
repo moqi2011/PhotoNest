@@ -69,20 +69,28 @@ class BackupCounts {
     required this.pending,
     required this.inFlight,
     required this.failed,
-    required this.excluded,
+    required this.notSelected,
+    required this.selected,
     required this.doneBytes,
   });
 
-  /// 要备份的项目数（不含“不备份”的）
+  /// 相册中的全部
   int total;
+
+  /// 服务端已有（本机上传的，或核对发现已有的）
   int done;
   int skipped;
+
+  /// 选了要备份、等待上传
   int pending;
   int inFlight;
   int failed;
 
-  /// 用户选了“不备份”的（不计入 total 与其他各项）
-  int excluded;
+  /// 没选、服务端也没有
+  int notSelected;
+
+  /// 选了要备份的（含已完成的），算进度用
+  int selected;
   int doneBytes;
 }
 
@@ -180,7 +188,11 @@ class FailedItem {
 
 /// 相册网格里每一项的备份状态
 enum ItemBackupState {
-  pending,
+  /// 没选、服务端也没有
+  notSelected,
+
+  /// 选了要备份，等待上传
+  queued,
 
   /// 正在核对、导出或上传
   inFlight,
@@ -189,9 +201,6 @@ enum ItemBackupState {
 
   /// 服务端已彻底删除，不再上传
   skipped,
-
-  /// 用户选了“不备份”
-  excluded,
 }
 
 /// 相册网格的一项（本地数据库中的记录，即备份范围内的照片与视频）
@@ -253,13 +262,36 @@ abstract class BackupApi {
   @async
   GridPage items(int offset, int limit);
 
-  /// “立即备份”：恢复“不备份”的、失败的立即重试，并排到最前面，然后开始备份。返回要处理的数量（已备份的不算）
+  /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；
+  /// 已备份的直接加入相册。返回要上传的数量（已备份的不算）
   @async
-  int backUpNow(List<String> ids);
+  int backUp(List<String> ids, String? albumId);
 
-  /// “不备份” / 恢复备份，返回改动的数量（已备份的不会设为不备份）
+  /// 取消备份：还没开始上传的不再上传、不再加入相册；正在上传的让它传完。返回取消的数量
   @async
-  int setExcluded(List<String> ids, bool excluded);
+  int cancel(List<String> ids);
+}
+
+/// 云端相册（自己的）
+class CloudAlbum {
+  CloudAlbum({required this.id, required this.title, required this.assetCount, this.coverUrl});
+
+  String id;
+  String title;
+  int assetCount;
+
+  /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
+  String? coverUrl;
+}
+
+/// 云端相册：备份时选择目标相册
+@HostApi()
+abstract class CloudApi {
+  @async
+  List<CloudAlbum> albums();
+
+  @async
+  CloudAlbum createAlbum(String title);
 }
 
 // ---------------------------------------------------------------------------

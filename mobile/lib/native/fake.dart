@@ -17,10 +17,12 @@ NativeBridge fakeNative({Dio? dio, Duration tick = const Duration(milliseconds: 
   final log = <String>[];
   void write(String message) => log.add('${DateTime.now().toIso8601String()} $message');
   final session = FakeSessionApi(dio ?? Dio(), events, write);
-  final backup = FakeBackupApi(events, write, tick: tick);
+  final cloud = FakeCloudApi();
+  final backup = FakeBackupApi(events, write, cloud, tick: tick);
   return NativeBridge(
     session: session,
     backup: backup,
+    cloud: cloud,
     // 与原生一致：授权后开着自动备份就开始
     library: FakeLibraryApi(
       onAuthorized: () async {
@@ -125,13 +127,15 @@ class FakeSessionApi extends SessionApi {
   }
 }
 
-/// 模拟的相册与备份：第一次开始时“扫描”出 [libraryCount] 项；核对时较早的照片服务端已有（直接记为已备份），
-/// 最新的 [newCount] 项逐个“上传”（准备 1 个节拍 + 每个分片 1 个节拍），其中一项从 iCloud 下载失败。
+/// 模拟的相册与备份：第一次开始时“扫描”出 [libraryCount] 项，核对时较早的照片服务端已有（记为已备份），
+/// 最新的 [newCount] 项服务端没有。选中要备份的才逐个“上传”（准备 1 个节拍 + 每个分片 1 个节拍），
+/// 其中一项第一次从 iCloud 下载失败。上传完成后加入选择的相册（[cloud]）。
 class FakeBackupApi extends BackupApi {
-  FakeBackupApi(this._events, this._log, {required this.tick, this.libraryCount = 240, this.newCount = 12});
+  FakeBackupApi(this._events, this._log, this.cloud, {required this.tick, this.libraryCount = 240, this.newCount = 12});
 
   final NativeEventsHub _events;
   final void Function(String) _log;
+  final FakeCloudApi cloud;
   final Duration tick;
   final int libraryCount;
   final int newCount;
@@ -164,36 +168,18 @@ class FakeBackupApi extends BackupApi {
   bool get _running => _timer != null;
 
   BackupCounts _counts() {
-    var done = 0, skipped = 0, pending = 0, inFlight = 0, failed = 0, excluded = 0;
-    for (final item in _items) {
-      if (item.excluded) {
-        excluded += 1;
-        continue;
-      }
-      switch (item.state) {
-        case ItemBackupState.done:
-          done += 1;
-        case ItemBackupState.skipped:
-          skipped += 1;
-        case ItemBackupState.pending:
-          pending += 1;
-        case ItemBackupState.inFlight:
-          inFlight += 1;
-        case ItemBackupState.failed:
-          failed += 1;
-        case ItemBackupState.excluded:
-          break;
-      }
-    }
+    int count(ItemBackupState state) => _items.where((i) => i.state == state).length;
+    final done = count(ItemBackupState.done);
     return BackupCounts(
-      total: _items.length - excluded,
+      total: _items.length,
       done: done,
-      skipped: skipped,
-      pending: pending,
-      inFlight: inFlight,
-      failed: failed,
-      excluded: excluded,
-      doneBytes: done * _bytes,
+      skipped: count(ItemBackupState.skipped),
+      pending: count(ItemBackupState.queued),
+      inFlight: count(ItemBackupState.inFlight),
+      failed: count(ItemBackupState.failed),
+      notSelected: count(ItemBackupState.notSelected),
+      selected: _items.where((i) => i.selected).length,
+      doneBytes: _items.where((i) => i.selected && i.state == ItemBackupState.done).length * _bytes,
     );
   }
 
@@ -244,9 +230,11 @@ class FakeBackupApi extends BackupApi {
         }
         _phase = BackupPhase.checking;
       case BackupPhase.checking:
-        // 核对：较早的照片服务端已有；有一张已在服务端彻底删除
+        // 核对没选的：较早的照片服务端已有；有一张已在服务端彻底删除
         for (final item in _items) {
-          if (item.state != ItemBackupState.pending || item.number > libraryCount - newCount) continue;
+          if (item.state != ItemBackupState.notSelected || item.checked) continue;
+          item.checked = true;
+          if (item.number > libraryCount - newCount) continue;
           item.state = item.number == libraryCount - newCount - 5 ? ItemBackupState.skipped : ItemBackupState.done;
         }
         _next();
@@ -269,6 +257,7 @@ class FakeBackupApi extends BackupApi {
           _chunk += 1;
         } else {
           _current!.state = ItemBackupState.done;
+          _addToAlbums(_current!);
           _next();
         }
       case BackupPhase.idle || BackupPhase.paused:
@@ -277,9 +266,16 @@ class FakeBackupApi extends BackupApi {
     _emit();
   }
 
-  /// 下一项：“立即备份”的优先，其次新拍的
+  void _addToAlbums(_FakeItem item) {
+    for (final album in item.albums) {
+      cloud.added(album, 1);
+    }
+    item.albums.clear();
+  }
+
+  /// 下一项：后选的优先，其次新拍的
   void _next() {
-    final due = _items.where((i) => !i.excluded && i.state == ItemBackupState.pending).toList()
+    final due = _items.where((i) => i.state == ItemBackupState.queued).toList()
       ..sort((a, b) => a.priority != b.priority ? b.priority - a.priority : b.number - a.number);
     if (due.isEmpty) {
       _finish('备份结束（模拟）');
@@ -294,11 +290,11 @@ class FakeBackupApi extends BackupApi {
     _timer?.cancel();
     _timer = null;
     final current = _current;
-    if (current != null && current.state == ItemBackupState.inFlight) current.state = ItemBackupState.pending;
+    if (current != null && current.state == ItemBackupState.inFlight) current.state = ItemBackupState.queued;
     _current = null;
     _phase = BackupPhase.idle;
     _finishedAtMs = DateTime.now().millisecondsSinceEpoch;
-    if (!_items.any((i) => !i.excluded && i.state == ItemBackupState.failed)) _lastError = null;
+    if (!_items.any((i) => i.state == ItemBackupState.failed)) _lastError = null;
     _log(message);
   }
 
@@ -324,7 +320,7 @@ class FakeBackupApi extends BackupApi {
 
   @override
   Future<List<FailedItem>> failedItems(int limit) async => [
-    for (final item in _items.where((i) => !i.excluded && i.state == ItemBackupState.failed).take(limit))
+    for (final item in _items.where((i) => i.state == ItemBackupState.failed).take(limit))
       FailedItem(
         localIdentifier: item.id,
         title: item.title,
@@ -336,9 +332,9 @@ class FakeBackupApi extends BackupApi {
 
   @override
   Future<int> retryFailed() async {
-    final failed = _items.where((i) => !i.excluded && i.state == ItemBackupState.failed).toList();
+    final failed = _items.where((i) => i.state == ItemBackupState.failed).toList();
     for (final item in failed) {
-      item.state = ItemBackupState.pending;
+      item.state = ItemBackupState.queued;
     }
     await start();
     return failed.length;
@@ -360,36 +356,48 @@ class FakeBackupApi extends BackupApi {
   }
 
   @override
-  Future<int> backUpNow(List<String> ids) async {
+  Future<int> backUp(List<String> ids, String? albumId) async {
     _topPriority += 1;
     var count = 0;
+    var added = 0;
     for (final item in _items.where((i) => ids.contains(i.id))) {
+      if (item.state == ItemBackupState.skipped) continue;
+      if (item.state == ItemBackupState.done) {
+        if (albumId != null) added += 1;
+        continue;
+      }
       item
-        ..excluded = false
+        ..selected = true
         ..priority = _topPriority;
-      if (item.state == ItemBackupState.failed) item.state = ItemBackupState.pending;
-      if (item.state == ItemBackupState.pending || item.state == ItemBackupState.inFlight) count += 1;
+      if (albumId != null && !item.albums.contains(albumId)) item.albums.add(albumId);
+      if (item.state == ItemBackupState.failed || item.state == ItemBackupState.notSelected) {
+        item.state = ItemBackupState.queued;
+      }
+      count += 1;
     }
-    _log('立即备份 ${ids.length} 项（需要上传 $count 项）');
+    if (albumId != null && added > 0) cloud.added(albumId, added);
+    _log('选择备份 ${ids.length} 项（需要上传 $count 项）');
     _emit();
-    await start();
+    if (count > 0) await start();
     return count;
   }
 
   @override
-  Future<int> setExcluded(List<String> ids, bool excluded) async {
-    var changed = 0;
-    const backedUp = [ItemBackupState.done, ItemBackupState.skipped];
+  Future<int> cancel(List<String> ids) async {
+    var count = 0;
     for (final item in _items.where(
-      (i) => ids.contains(i.id) && i.excluded != excluded && !(excluded && backedUp.contains(i.state)),
+      (i) => ids.contains(i.id) && (i.state == ItemBackupState.queued || i.state == ItemBackupState.failed),
     )) {
-      item.excluded = excluded;
-      changed += 1;
+      item
+        ..state = ItemBackupState.notSelected
+        ..selected = false
+        ..failures = 0
+        ..albums.clear();
+      count += 1;
     }
-    _log(excluded ? '不备份 $changed 项' : '恢复备份 $changed 项');
+    _log('取消备份 $count 项');
     _emit();
-    if (!excluded && changed > 0 && _settings.autoBackup) await start();
-    return changed;
+    return count;
   }
 }
 
@@ -402,12 +410,14 @@ class _FakeItem {
   final int number;
   final String mediaType;
   final DateTime createdAt;
-  ItemBackupState state = ItemBackupState.pending;
-  bool excluded = false;
+  ItemBackupState state = ItemBackupState.notSelected;
+  bool checked = false;
+  bool selected = false;
   int priority = 0;
   int failures = 0;
   String? error;
   DateTime? retryAt;
+  final albums = <String>[];
 
   String get id => 'fake/$number';
   String get title => 'IMG_${number.toString().padLeft(4, '0')}.${mediaType == 'video' ? 'MOV' : 'HEIC'}';
@@ -417,9 +427,37 @@ class _FakeItem {
     mediaType: mediaType,
     createdAtMs: createdAt.millisecondsSinceEpoch,
     isLive: mediaType == 'live_photo',
-    state: excluded ? ItemBackupState.excluded : state,
+    state: state,
     error: state == ItemBackupState.failed ? error : null,
   );
+}
+
+/// 模拟的云端相册
+class FakeCloudApi extends CloudApi {
+  final _albums = [
+    CloudAlbum(id: 'cloud/1', title: '旅行', assetCount: 128),
+    CloudAlbum(id: 'cloud/2', title: '孩子', assetCount: 2346),
+    CloudAlbum(id: 'cloud/3', title: '2026 三亚', assetCount: 57),
+  ];
+  var _next = 4;
+
+  void added(String albumId, int count) {
+    for (final album in _albums.where((a) => a.id == albumId)) {
+      album.assetCount += count;
+    }
+  }
+
+  @override
+  Future<List<CloudAlbum>> albums() async => [
+    for (final a in _albums) CloudAlbum(id: a.id, title: a.title, assetCount: a.assetCount),
+  ];
+
+  @override
+  Future<CloudAlbum> createAlbum(String title) async {
+    final album = CloudAlbum(id: 'cloud/${_next++}', title: title, assetCount: 0);
+    _albums.insert(0, album);
+    return CloudAlbum(id: album.id, title: album.title, assetCount: 0);
+  }
 }
 
 class FakeLibraryApi extends LibraryApi {

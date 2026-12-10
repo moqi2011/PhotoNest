@@ -29,6 +29,8 @@ public protocol BackupServer: Sendable {
     func accessToken(minValidity: TimeInterval) async throws -> String
     @discardableResult func refresh() async throws -> Credentials
     func chunkURL(uploadID: String, role: String, index: Int) -> URL
+    /// 把已备份的照片加入云端相册；相册或照片已不存在时返回 false
+    func addToAlbum(_ albumID: String, assetIDs: [String]) async throws -> Bool
 }
 
 extension ServerConnection: BackupServer {

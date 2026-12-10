@@ -137,6 +137,16 @@ final class FakeServer: BackupServer {
     func chunkURL(uploadID: String, role: String, index: Int) -> URL {
         URL(string: "http://server/api/v1/uploads/\(uploadID)/files/\(role)/chunks/\(index)")!
     }
+
+    /// 加入相册的记录；missingAlbums 中的相册返回 404
+    let albums = Locked<[String: [String]]>([:])
+    let missingAlbums = Locked<Set<String>>([])
+
+    func addToAlbum(_ albumID: String, assetIDs: [String]) async throws -> Bool {
+        if missingAlbums.value.contains(albumID) { return false }
+        albums.update { $0[albumID, default: []] += assetIDs }
+        return true
+    }
 }
 
 /// 模拟后台会话：只记录排队的分片，由测试决定它们何时、以什么结果结束
@@ -197,6 +207,13 @@ struct Harness {
 
     func state(_ id: String) throws -> BackupState? { try store.item(id)?.state }
 
+    /// 选中相册中的全部照片要备份（以前是自动全部备份，多数测试按这个前提写）
+    func selectAll(albumID: String? = nil) async throws {
+        let items = library.entries.value.map(\.item)  // 不计入扫描次数
+        try store.applyScan(items, now: now.value)
+        try store.queue(items.map(\.localIdentifier), albumID: albumID, now: now.value)
+    }
+
     func files(in name: String) -> [String] {
         (try? FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent(name).path)) ?? []
     }
@@ -215,6 +232,7 @@ struct BackupEngineTests {
         h.server.cloudOnServer.value = ["C1"]
         h.server.shaOnServer.value = ["sha-hash-hit"]
 
+        try await h.selectAll()
         await h.engine.start()
 
         #expect(try h.state("cloud-hit") == .done)
@@ -250,6 +268,7 @@ struct BackupEngineTests {
         let h = try Harness()
         h.library.add("live", bytes: 4, live: true)
 
+        try await h.selectAll()
         await h.engine.start()
 
         let request = try #require(h.server.created.value.first)
@@ -272,6 +291,7 @@ struct BackupEngineTests {
         h.library.add("gone")
         h.server.deletedSha.value = ["sha-gone"]
 
+        try await h.selectAll()
         await h.engine.start()
 
         #expect(try h.state("gone") == .skipped)
@@ -284,6 +304,7 @@ struct BackupEngineTests {
         h.library.add("icloud")
         h.library.entries.update { $0[0].failure = "iCloud 下载失败" }
 
+        try await h.selectAll()
         await h.engine.start()
 
         let failed = try #require(try h.store.item("icloud"))
@@ -302,6 +323,7 @@ struct BackupEngineTests {
     func unauthorizedChunkRefreshes() async throws {
         let h = try Harness()
         h.library.add("a", bytes: 4)
+        try await h.selectAll()
         await h.engine.start()
 
         await h.finishChunks(status: 401)
@@ -318,6 +340,7 @@ struct BackupEngineTests {
     func chunkGivesUp() async throws {
         let h = try Harness(maxAttempts: 2)
         h.library.add("a", bytes: 4)
+        try await h.selectAll()
         await h.engine.start()
 
         await h.finishChunks(error: "网络连接已中断")
@@ -344,6 +367,7 @@ struct BackupEngineTests {
         h.library.add("first", bytes: 4, created: 2)
         h.library.add("second", bytes: 4, created: 1)
 
+        try await h.selectAll()
         let run = Task { await engine.start() }
         try await Task.sleep(for: .milliseconds(300))
         #expect(h.library.exports.value == ["first"])
@@ -367,6 +391,7 @@ struct BackupEngineTests {
         h.library.add("second", bytes: 4, created: 1)
 
         // 第一轮：first 在上传，second 等待空位
+        try await h.selectAll()
         let run = Task { await engine.start() }
         try await Task.sleep(for: .milliseconds(300))
         #expect(h.library.scans.value == 1)
@@ -393,6 +418,7 @@ struct BackupEngineTests {
         h.library.add("edited", cloud: "C2")
         h.library.add("removed", cloud: "C3")
         h.server.cloudOnServer.value = ["C1", "C2", "C3"]
+        try await h.selectAll()
         await h.engine.start()
         #expect(try h.store.summary().done == 3)
 
@@ -434,6 +460,7 @@ struct BackupEngineTests {
         h.library.add("a")
         h.pause.value = "仅在 Wi-Fi 下备份"
 
+        try await h.selectAll()
         await h.engine.start()
 
         #expect(await h.engine.status.phase == .paused("仅在 Wi-Fi 下备份"))
@@ -446,10 +473,105 @@ struct BackupEngineTests {
         let h = try Harness()
         h.library.add("a")
         h.library.entries.update { $0[0].failure = "x" }
+        try await h.selectAll()
         await h.engine.start()
 
         #expect(try h.store.retryAllFailed(now: h.now.value) == 1)
         #expect(try h.state("a") == .pending)
         #expect(try h.store.item("a")?.lastError == nil)
+    }
+
+    @Test("没选的只按云标识核对：服务端已有的记为已备份，其余不导出、不上传，也不重复核对")
+    func unselectedOnlyChecked() async throws {
+        let h = try Harness()
+        h.library.add("on-server", cloud: "C1")
+        h.library.add("not-on-server", cloud: "C2")
+        h.library.add("no-cloud-id")
+        h.server.cloudOnServer.value = ["C1"]
+
+        await h.engine.start()
+
+        #expect(try h.state("on-server") == .done)
+        #expect(try h.state("not-on-server") == .pending)
+        #expect(try h.state("no-cloud-id") == .pending)
+        #expect(h.library.exports.value.isEmpty)
+        #expect(h.server.created.value.isEmpty)
+        var summary = try h.store.summary()
+        #expect((summary.total, summary.done, summary.notSelected, summary.pending, summary.selected) == (3, 1, 2, 0, 0))
+
+        // 第二轮不再查询核对过的
+        let checks = h.server.checks.value.count
+        await h.engine.start()
+        #expect(h.server.checks.value.count == checks)
+
+        // 选中后才上传
+        try h.store.queue(["not-on-server"], albumID: nil, now: h.now.value)
+        await h.engine.start()
+        #expect(h.library.exports.value == ["not-on-server"])
+        summary = try h.store.summary()
+        #expect((summary.inFlight, summary.notSelected, summary.selected) == (1, 1, 1))
+    }
+
+    @Test("选了目标相册：上传完成后加入相册；已备份的直接加入")
+    func addsToAlbum() async throws {
+        let h = try Harness()
+        h.library.add("new", bytes: 4)
+        h.library.add("old", cloud: "C1")
+        h.server.cloudOnServer.value = ["C1"]
+        await h.engine.start()  // 核对出 old 已在服务端
+        #expect(try h.state("old") == .done)
+
+        #expect(try h.store.queue(["new", "old"], albumID: "album-1", now: h.now.value) == 1)
+        await h.engine.start()
+        // old 已备份：这一轮就加入；new 还在上传
+        #expect(h.server.albums.value["album-1"] == ["asset-C1"])
+        #expect(try h.store.item("old")?.albumIDs == "")
+        #expect(try h.state("new") == .uploading)
+
+        await h.finishChunks()
+        await h.engine.addCompletedToAlbums()
+        #expect(h.server.albums.value["album-1"] == ["asset-C1", "asset-upload-1"])
+        #expect(try h.store.pendingAlbumAdditions().isEmpty)
+    }
+
+    @Test("相册已在别处删除：不再重试加入")
+    func missingAlbum() async throws {
+        let h = try Harness()
+        h.library.add("old", cloud: "C1")
+        h.server.cloudOnServer.value = ["C1"]
+        h.server.missingAlbums.value = ["gone"]
+        await h.engine.start()
+        try h.store.queue(["old"], albumID: "gone", now: h.now.value)
+
+        await h.engine.addCompletedToAlbums()
+
+        #expect(try h.store.pendingAlbumAdditions().isEmpty)
+        #expect(h.server.albums.value.isEmpty)
+    }
+
+    @Test("取消备份：还没上传的不再上传、不再加入相册；正在上传的让它传完")
+    func unqueue() async throws {
+        var limits = BackupLimits()
+        limits.maxUploads = 1
+        let h = try Harness()
+        h.library.add("a", bytes: 4, created: 2)
+        h.library.add("b", bytes: 4, created: 1)
+        try await h.selectAll(albumID: "album-1")
+        let engine = BackupEngine(
+            library: h.library, store: h.store, coordinator: h.coordinator,
+            exportDirectory: h.directory.appendingPathComponent("exports"),
+            log: EventLog(fileURL: h.directory.appendingPathComponent("log4.txt")), limits: limits,
+            clock: { Date(timeIntervalSince1970: 1_800_000_000) }, server: { h.server })
+        let run = Task { await engine.start() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try h.state("a") == .uploading)
+
+        #expect(try h.store.unqueue(["a", "b"], now: h.now.value) == 1)  // a 在上传，不受影响
+        await h.finishChunks()
+        await run.value
+
+        #expect(h.library.exports.value == ["a"])
+        let b = try #require(try h.store.item("b"))
+        #expect((b.state, b.queued, b.albumIDs) == (.pending, false, ""))
     }
 }

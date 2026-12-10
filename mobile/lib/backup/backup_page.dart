@@ -7,12 +7,13 @@ import '../common/group.dart';
 import '../common/theme.dart';
 import '../native/bridge.dart';
 import '../state.dart';
+import 'album_picker.dart';
 import 'details_page.dart';
 import 'format.dart';
 import 'notices.dart';
 
 /// 备份页：本机相册（备份范围内的照片与视频）的网格，每项显示备份状态。上方一行简短状态，点开是详情。
-/// 照片默认都会自动备份；点“选择”多选后可以“立即备份”或“不备份”。
+/// 已在服务器上的显示 ✓；点“选择”多选后“备份到…”某个云端相册，照片在后台上传。
 class BackupPage extends ConsumerStatefulWidget {
   const BackupPage({super.key});
 
@@ -129,7 +130,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   Widget _toolbar(BuildContext context, Set<String> selected) {
     final enabled = selected.isNotEmpty;
-    final allExcluded = enabled && _selectedStates.values.every((s) => s == ItemBackupState.excluded);
+    final cancellable = _selectedStates.values.any(_isCancellable);
     return Container(
       decoration: BoxDecoration(
         color: CupertinoTheme.of(context).barBackgroundColor,
@@ -142,14 +143,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              CupertinoButton(onPressed: enabled ? () => _backUpNow(selected) : null, child: const Text('立即备份')),
+              CupertinoButton(onPressed: cancellable ? () => _cancel(selected) : null, child: const Text('取消备份')),
               Text(
                 enabled ? '已选择 ${selected.length} 项' : '选择项目',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.label),
               ),
               CupertinoButton(
-                onPressed: enabled ? () => _setExcluded(selected, !allExcluded) : null,
-                child: Text(allExcluded ? '恢复备份' : '不备份'),
+                onPressed: enabled ? () => _backUp(selected) : null,
+                child: const Text('备份到…', style: TextStyle(fontWeight: FontWeight.w600)),
               ),
             ],
           ),
@@ -158,72 +159,71 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     );
   }
 
-  Future<void> _backUpNow(Set<String> ids) async {
-    final count = await ref.read(nativeProvider).backup.backUpNow(ids.toList());
-    if (!mounted) return;
-    _setSelecting(false);
-    showToast(context, count == 0 ? '选中的照片都已备份' : '$count 项已排到最前面', icon: CupertinoIcons.arrow_up_circle);
-  }
+  static bool _isCancellable(ItemBackupState state) =>
+      state == ItemBackupState.queued || state == ItemBackupState.failed;
 
-  Future<void> _setExcluded(Set<String> ids, bool excluded) async {
-    if (excluded) {
-      final confirmed = await confirmAction(
-        context,
-        title: '不备份选中的 ${ids.length} 项？',
-        message: '还没备份的以后不会再自动备份；已经备份到服务器上的不受影响。',
-        action: '不备份',
-        destructive: true,
-      );
-      if (!confirmed || !mounted) return;
-    }
-    final changed = await ref.read(nativeProvider).backup.setExcluded(ids.toList(), excluded);
+  /// 选目标相册，交给原生：没备份的在后台上传，已备份的直接加入相册
+  Future<void> _backUp(Set<String> ids) async {
+    final choice = await pickAlbum(context, count: ids.length);
+    if (choice == null || !mounted) return;
+    final album = choice.album;
+    final count = await ref.read(nativeProvider).backup.backUp(ids.toList(), album?.id);
     if (!mounted) return;
     _setSelecting(false);
-    final text = switch ((excluded, changed)) {
-      (true, 0) => '选中的照片都已备份',
-      (true, _) => '$changed 项不再备份',
-      (false, _) => '已恢复备份',
+    ref.invalidate(cloudAlbumsProvider);
+    final target = album == null ? '' : '到“${album.title}”';
+    final text = switch ((count, album)) {
+      (0, null) => '选中的照片都已备份',
+      (0, _) => '已加入“${album!.title}”',
+      _ => '$count 项将在后台上传$target',
     };
-    showToast(context, text, icon: CupertinoIcons.checkmark_alt);
+    showToast(context, text, icon: CupertinoIcons.arrow_up_circle);
   }
 
-  /// 点一项：显示它的状态，可以单独“立即备份”“不备份”
+  Future<void> _cancel(Set<String> ids) async {
+    final count = await ref.read(nativeProvider).backup.cancel(ids.toList());
+    if (!mounted) return;
+    _setSelecting(false);
+    showToast(context, '已取消 $count 项的备份', icon: CupertinoIcons.xmark);
+  }
+
+  /// 点一项：显示它的状态与失败原因，可以单独备份到相册或取消
   Future<void> _showItem(GridItem item) async {
-    final backup = ref.read(nativeProvider).backup;
     final lines = [
       itemStateText(item.state),
       if (item.error != null) item.error!,
       if (item.createdAtMs != null) '拍摄于 ${formatTime(item.createdAtMs!)}',
     ];
-    final excluded = item.state == ItemBackupState.excluded;
-    final failed = item.state == ItemBackupState.failed;
-    final canBackUp = item.state == ItemBackupState.pending || failed || excluded;
-    final canExclude = !excluded && item.state != ItemBackupState.done && item.state != ItemBackupState.skipped;
+    final done = item.state == ItemBackupState.done;
     final choice = await showCupertinoModalPopup<String>(
       context: context,
       builder: (context) => CupertinoActionSheet(
         message: Text(lines.join('\n')),
         actions: [
-          if (canBackUp)
+          if (item.state != ItemBackupState.skipped && item.state != ItemBackupState.inFlight)
             CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(context, 'now'),
-              child: Text(failed ? '立即重试' : '立即备份'),
+              onPressed: () => Navigator.pop(context, 'backup'),
+              child: Text(switch (item.state) {
+                ItemBackupState.failed => '重试并备份到…',
+                _ when done => '加入相册…',
+                _ => '备份到…',
+              }),
             ),
-          if (canExclude)
+          if (_isCancellable(item.state))
             CupertinoActionSheetAction(
               isDestructiveAction: true,
-              onPressed: () => Navigator.pop(context, 'exclude'),
-              child: const Text('不备份'),
+              onPressed: () => Navigator.pop(context, 'cancel'),
+              child: const Text('取消备份'),
             ),
         ],
         cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
       ),
     );
     switch (choice) {
-      case 'now':
-        await backup.backUpNow([item.id]);
-      case 'exclude':
-        await backup.setExcluded([item.id], true);
+      case 'backup':
+        await _backUp({item.id});
+      case 'cancel':
+        await _cancel({item.id});
     }
   }
 }
@@ -247,7 +247,7 @@ class _StatusLine extends ConsumerWidget {
     };
     final IconData icon;
     final Color color;
-    if (allDone) {
+    if (allDone && (c.selected > 0 || c.notSelected == 0)) {
       (icon, color) = (CupertinoIcons.checkmark_alt_circle_fill, context.resolve(CupertinoColors.systemGreen));
     } else if (c.failed > 0) {
       (icon, color) = (CupertinoIcons.exclamationmark_circle_fill, context.destructive);
@@ -286,7 +286,7 @@ class _StatusLine extends ConsumerWidget {
               ),
               if (s.isRunning)
                 _SmallButton('停止', backup.stop)
-              else if (allowed && !allDone && c.total > 0)
+              else if (allowed && !allDone)
                 _SmallButton('开始', backup.start),
               Icon(CupertinoIcons.chevron_forward, size: 14, color: context.tertiaryLabel),
             ],
@@ -338,8 +338,6 @@ class _GridCell extends ConsumerWidget {
         fit: StackFit.expand,
         children: [
           if (bytes == null) placeholder else _Thumbnail(bytes),
-          // 不备份的淡化
-          if (item.state == ItemBackupState.excluded) const ColoredBox(color: Color(0x99FFFFFF)),
           if (item.mediaType == 'video')
             const Positioned(left: 5, bottom: 4, child: _Shadowed(CupertinoIcons.videocam_fill, size: 16)),
           Positioned(right: 4, bottom: 4, child: _StateBadge(item)),
@@ -360,7 +358,7 @@ class _Thumbnail extends StatelessWidget {
   Widget build(BuildContext context) => Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
 }
 
-/// 备份状态角标：已备份 ✓、待备份 云、上传中 进度环、失败 !、服务端已删除 ⊘、不备份 眼睛
+/// 备份状态角标：已备份 ✓、等待上传 云、上传中 进度环、失败 !、服务端已删除 ⊘；没选的没有角标
 class _StateBadge extends ConsumerWidget {
   const _StateBadge(this.item);
 
@@ -371,7 +369,9 @@ class _StateBadge extends ConsumerWidget {
     switch (item.state) {
       case ItemBackupState.done:
         return const _Shadowed(CupertinoIcons.checkmark_alt_circle_fill, size: 17);
-      case ItemBackupState.pending:
+      case ItemBackupState.notSelected:
+        return const SizedBox.shrink();
+      case ItemBackupState.queued:
         return const _Shadowed(CupertinoIcons.cloud_upload, size: 17);
       case ItemBackupState.inFlight:
         final progress = ref.watch(uploadProgressProvider.select((p) => p[item.id]));
@@ -391,8 +391,6 @@ class _StateBadge extends ConsumerWidget {
         );
       case ItemBackupState.skipped:
         return const _Shadowed(CupertinoIcons.slash_circle, size: 17);
-      case ItemBackupState.excluded:
-        return const Icon(CupertinoIcons.eye_slash_fill, size: 17, color: CupertinoColors.systemGrey);
     }
   }
 }

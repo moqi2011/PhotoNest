@@ -63,8 +63,8 @@ public struct BackupLimits: Sendable {
     public init() {}
 }
 
-/// 备份引擎（文档 03 第 2 节）：扫描相册 → L1 跳过 → 批量查询 L2 云标识 → 导出并计算哈希 →
-/// 查询 L3 哈希 → 创建上传会话，交给 UploadCoordinator 上传。
+/// 备份引擎（文档 03 第 2 节）：扫描相册 → 没选的照片只按 L2 云标识核对 → 选了要备份的：L1 跳过 → 批量查询 L2 →
+/// 导出并计算哈希 → 查询 L3 哈希 → 创建上传会话，交给 UploadCoordinator 上传 → 完成的加入目标相册。
 ///
 /// 一次 `run()` 处理完所有到期的记录就返回；上传由系统在后台继续。
 public actor BackupEngine {
@@ -161,6 +161,17 @@ public actor BackupEngine {
             status.lastScan = scan
             await log.write("扫描相册：新增 \(scan.added)，修改 \(scan.modified)，移除 \(scan.removed)")
 
+            if let reason = await pauseReason() {
+                status.phase = .paused(reason)
+                await log.write("暂停备份：\(reason)")
+                return
+            }
+            guard let server = await server() else { throw ConnectionError.notLoggedIn }
+            // 上一轮之后（可能在后台）传完的，先加入相册
+            try await syncAlbums(server)
+            status.phase = .checking
+            try await checkUnselected(server)
+
             while !Task.isCancelled {
                 if let reason = await pauseReason() {
                     status.phase = .paused(reason)
@@ -169,14 +180,69 @@ public actor BackupEngine {
                 }
                 let batch = try store.due(limit: limits.batchSize, now: clock())
                 if batch.isEmpty { break }
-                guard let server = await server() else { throw ConnectionError.notLoggedIn }
                 try await process(batch, server: server)
             }
+            try await syncAlbums(server)
             let summary = try store.summary()
             await log.write("本轮结束：已备份 \(summary.done)，剩余 \(summary.remaining)，失败 \(summary.failed)")
         } catch {
             status.lastError = error.localizedDescription
             await log.write("备份出错：\(error.localizedDescription)")
+        }
+    }
+
+    /// 没选的照片只按云标识（L2）核对服务端是否已有，让相册网格显示哪些已经备份过；不导出、不算哈希
+    private func checkUnselected(_ server: any BackupServer) async throws {
+        while !Task.isCancelled {
+            let batch = try store.unchecked(limit: 500)
+            if batch.isEmpty { return }
+            let clouds = await library.cloudIdentifiers(
+                for: batch.filter { $0.cloudIdentifier == nil }.map(\.localIdentifier))
+            var queries: [CheckQuery] = []
+            for item in batch {
+                guard let cloud = item.cloudIdentifier ?? clouds[item.localIdentifier] else { continue }
+                queries.append(CheckQuery(key: item.localIdentifier, cloudIdentifier: cloud))
+            }
+            let outcomes = queries.isEmpty ? [:] : try await server.check(queries)
+            let now = clock()
+            for item in batch {
+                let id = item.localIdentifier
+                let cloud = item.cloudIdentifier ?? clouds[id]
+                switch outcomes[id] {
+                case .exists(let assetID):
+                    try store.apply(.startCheck, to: id, now: now)
+                    try store.apply(.serverHas, to: id, now: now) {
+                        $0.serverAssetID = assetID
+                        $0.cloudIdentifier = cloud
+                    }
+                case .deleted:
+                    try store.apply(.startCheck, to: id, now: now)
+                    try store.apply(.serverDeleted, to: id, now: now) { $0.cloudIdentifier = cloud }
+                case .missing, nil:
+                    try store.markChecked(id, cloudIdentifier: cloud, now: now)
+                }
+            }
+        }
+    }
+
+    /// 已备份、选了目标相册的加入相册。上传在后台完成，App 看到有新完成的时也调用。
+    public func addCompletedToAlbums() async {
+        guard (try? store.pendingAlbumAdditions().isEmpty) == false, let server = await server() else { return }
+        do {
+            try await syncAlbums(server)
+        } catch {
+            await log.write("加入相册出错：\(error.localizedDescription)")
+        }
+    }
+
+    private func syncAlbums(_ server: any BackupServer) async throws {
+        for (album, items) in try store.pendingAlbumAdditions() {
+            if try await server.addToAlbum(album, assetIDs: items.map(\.assetID)) {
+                await log.write("\(items.count) 项加入相册")
+            } else {
+                await log.write("加入相册失败：相册或照片已不存在（\(items.count) 项）")
+            }
+            try store.clearAlbum(album, from: items.map(\.localIdentifier), now: clock())
         }
     }
 
@@ -234,6 +300,11 @@ public actor BackupEngine {
             status.phase = .waitingForUploads
             await coordinator.waitForCapacity(maxBytes: limits.maxTemporaryBytes, maxUploads: limits.maxUploads)
             if Task.isCancelled { return }
+            // 等待期间用户取消了备份
+            guard try store.item(item.localIdentifier)?.queued == true else {
+                try store.apply(.interrupted, to: item.localIdentifier, now: clock())
+                continue
+            }
             await backUp(item, server: server)
         }
     }

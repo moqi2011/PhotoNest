@@ -29,6 +29,7 @@ final class AppController {
         SessionApiSetup.setUp(binaryMessenger: messenger, api: SessionHost(controller: self))
         BackupApiSetup.setUp(binaryMessenger: messenger, api: BackupHost(controller: self))
         LibraryApiSetup.setUp(binaryMessenger: messenger, api: LibraryHost(controller: self))
+        CloudApiSetup.setUp(binaryMessenger: messenger, api: CloudHost())
         DiagnosticsApiSetup.setUp(binaryMessenger: messenger, api: DiagnosticsHost(log: services.log))
         events = NativeEvents(binaryMessenger: messenger)
         lastSession = session()
@@ -182,22 +183,25 @@ final class AppController {
         return count
     }
 
-    /// 相册网格的“立即备份”：排到最前面并开始备份
-    func backUpNow(_ ids: [String]) async -> Int {
-        let count = (try? services.store.prioritize(ids, now: Date())) ?? 0
-        await services.log.write("立即备份 \(ids.count) 项（需要上传 \(count) 项）")
-        startBackup()
+    /// 备份选中的照片（到云端相册 albumID）：排到最前面并开始备份；已备份的直接加入相册
+    func backUp(_ ids: [String], albumID: String?) async -> Int {
+        let count = (try? services.store.queue(ids, albumID: albumID, now: Date())) ?? 0
+        await services.log.write("选择备份 \(ids.count) 项（需要上传 \(count) 项）\(albumID == nil ? "" : "，加入相册")")
         await publish()
+        if count > 0 {
+            startBackup()
+        } else {
+            await services.engine.addCompletedToAlbums()
+        }
         return count
     }
 
-    /// 相册网格的“不备份” / 恢复备份。正在上传的让它传完
-    func setExcluded(_ ids: [String], _ excluded: Bool) async -> Int {
-        let changed = (try? services.store.setExcluded(ids, excluded, now: Date())) ?? 0
-        await services.log.write(excluded ? "不备份 \(changed) 项" : "恢复备份 \(changed) 项")
+    /// 取消备份：还没开始上传的不再上传。正在上传的让它传完
+    func cancel(_ ids: [String]) async -> Int {
+        let count = (try? services.store.unqueue(ids, now: Date())) ?? 0
+        await services.log.write("取消备份 \(count) 项")
         await publish()
-        if !excluded, changed > 0, settings.autoBackup { startBackup() }
-        return changed
+        return count
     }
 
     /// 清空本地备份记录，下次备份时重新与服务端核对
@@ -273,7 +277,7 @@ extension BackupSnapshot {
             counts: BackupCounts(
                 total: Int64(summary.total), done: Int64(summary.done), skipped: Int64(summary.skipped),
                 pending: Int64(summary.pending), inFlight: Int64(summary.inFlight), failed: Int64(summary.failed),
-                excluded: Int64(summary.excluded), doneBytes: summary.doneBytes),
+                notSelected: Int64(summary.notSelected), selected: Int64(summary.selected), doneBytes: summary.doneBytes),
             uploads: uploads.map { upload in
                 let progress = upload.progress
                 return UploadProgress(

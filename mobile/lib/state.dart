@@ -117,7 +117,7 @@ final _gridRevisionProvider = Provider<String>((ref) {
       if (v == null) return '';
       final c = v.counts;
       final uploads = v.uploads.map((u) => u.localIdentifier).join(',');
-      return '${c.total} ${c.done} ${c.skipped} ${c.pending} ${c.inFlight} ${c.failed} ${c.excluded} $uploads';
+      return '${c.total} ${c.done} ${c.skipped} ${c.pending} ${c.inFlight} ${c.failed} ${c.notSelected} $uploads';
     }),
   );
 });
@@ -127,6 +127,11 @@ final gridPageProvider = FutureProvider.autoDispose.family<GridPage, int>((ref, 
   ref.watch(_gridRevisionProvider);
   return ref.watch(nativeProvider).backup.items(page * gridPageSize, gridPageSize);
 });
+
+/// 自己的云端相册（选择备份的目标相册）
+final cloudAlbumsProvider = FutureProvider.autoDispose<List<CloudAlbum>>(
+  (ref) => ref.watch(nativeProvider).cloud.albums(),
+);
 
 /// 正在上传的照片的进度（0~1），按 localIdentifier
 final uploadProgressProvider = Provider<Map<String, double>>((ref) {

@@ -38,6 +38,7 @@ Future<(NativeBridge, StubSession)> pumpApp(WidgetTester tester, {SessionInfo? s
   final native = NativeBridge(
     session: stub,
     backup: fake.backup,
+    cloud: fake.cloud,
     library: fake.library,
     diagnostics: fake.diagnostics,
     events: fake.events,
@@ -77,73 +78,93 @@ void main() {
     expect(find.text('尚未开始备份'), findsOneWidget);
   });
 
-  testWidgets('备份页：先请求相册权限，开始后显示原生推送的进度', (tester) async {
+  testWidgets('备份页：先请求相册权限，授权后扫描并核对，网格显示哪些已在服务器上', (tester) async {
     await pumpApp(
       tester,
       session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
     );
 
     expect(find.text('需要访问相册才能备份照片。'), findsOneWidget);
-    // 开着自动备份：授权后原生直接开始
+    // 开着“打开 App 时继续备份”：授权后原生直接扫描、核对
     await tester.tap(find.text('允许访问'));
     await tester.pump();
     expect(find.text('需要访问相册才能备份照片。'), findsNothing);
 
-    // 模拟进度：扫描、核对之后先准备最新的一张；网格显示扫描出的照片
-    await tester.pump(const Duration(milliseconds: 25));
-    await tester.pump();
-    expect(find.textContaining('正在准备 IMG_0240.HEIC'), findsOneWidget);
-    expect(find.textContaining('剩余 12'), findsOneWidget);
-    expect(find.byKey(const ValueKey('fake/240')), findsOneWidget);
-
-    await tester.tap(find.text('停止'));
+    // 模拟：扫描、核对各 1 个节拍；没选照片，不上传
+    await tester.pump(const Duration(milliseconds: 35));
     await tester.pumpAndSettle();
-    expect(find.text('开始'), findsOneWidget);
+    expect(find.textContaining('选择照片开始备份'), findsOneWidget);
+    expect(find.textContaining('已备份 228 / 240'), findsOneWidget);
+    // 最新的一张服务器上没有：没有角标；较早的显示 ✓
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('fake/240')),
+        matching: find.byIcon(CupertinoIcons.checkmark_alt_circle_fill),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('fake/228')),
+        matching: find.byIcon(CupertinoIcons.checkmark_alt_circle_fill),
+      ),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('相册网格：多选后不备份、恢复备份、立即备份', (tester) async {
+  testWidgets('相册网格：多选后备份到云端相册、新建相册、取消备份', (tester) async {
     final (native, _) = await pumpApp(
       tester,
       session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
     );
     await tester.tap(find.text('允许访问'));
-    await tester.pump(const Duration(milliseconds: 25));
-    await native.backup.stop();
+    await tester.pump(const Duration(milliseconds: 35));
     await tester.pumpAndSettle();
 
+    // 选两张，备份到“旅行”
     await tester.tap(find.text('选择'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fake/240')));
     await tester.tap(find.byKey(const ValueKey('fake/239')));
-    await tester.tap(find.byKey(const ValueKey('fake/238')));
     await tester.pumpAndSettle();
     expect(find.text('已选择 2 项'), findsOneWidget);
-
-    await tapText(tester, '不备份');
-    await tapText(tester, '不备份'); // 确认
-    var counts = (await native.backup.snapshot()).counts;
-    expect(counts.excluded, 2);
+    await tapText(tester, '备份到…');
+    expect(find.text('备份 2 项到'), findsOneWidget);
+    await tapText(tester, '旅行');
+    expect(find.text('2 项将在后台上传到“旅行”'), findsOneWidget);
     expect(find.text('已选择 2 项'), findsNothing); // 退出选择模式
-    expect(find.byIcon(CupertinoIcons.eye_slash_fill), findsNWidgets(2));
+    await tester.pumpAndSettle(); // 模拟的上传完成
+    var albums = await native.cloud.albums();
+    expect(albums.firstWhere((a) => a.title == '旅行').assetCount, 130);
+    expect(find.textContaining('选中的照片已全部备份'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
 
-    // 都是不备份的：工具栏变成“恢复备份”
-    await tester.tap(find.text('选择'));
+    // 已备份的照片加入新建的相册：不重复上传
+    await tester.tap(find.byKey(const ValueKey('fake/228')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('fake/239')));
+    await tapText(tester, '加入相册…');
+    await tapText(tester, '新建相册…');
+    await tester.enterText(find.byKey(const ValueKey('album-title')), '测试相册');
     await tester.pumpAndSettle();
-    await tapText(tester, '恢复备份');
-    counts = (await native.backup.snapshot()).counts;
-    expect(counts.excluded, 1);
-    await native.backup.stop(); // 恢复后开着自动备份会开始，先停下
+    await tapText(tester, '创建');
+    expect(find.text('已加入“测试相册”'), findsOneWidget);
+    albums = await native.cloud.albums();
+    expect(albums.first.title, '测试相册');
+    expect(albums.first.assetCount, 1);
+    await tester.pump(const Duration(seconds: 2));
 
-    // 立即备份：不备份的也恢复，开始备份
-    await tester.tap(find.text('选择'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('fake/238')));
-    await tester.pumpAndSettle();
-    await tapText(tester, '立即备份');
-    expect(find.text('1 项已排到最前面'), findsOneWidget);
-    expect((await native.backup.snapshot()).counts.excluded, 0);
+    // 取消还没上传的
+    await native.backup.backUp(['fake/238', 'fake/237'], null);
     await native.backup.stop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fake/237')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '取消备份');
+    expect(find.text('已取消 1 项的备份'), findsOneWidget);
+    final counts = (await native.backup.snapshot()).counts;
+    expect(counts.notSelected, 9);
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -199,13 +220,16 @@ void main() {
   });
 
   testWidgets('失败列表：备份结束后从提醒进入，显示原因并可全部重试', (tester) async {
-    await pumpApp(
+    final (native, _) = await pumpApp(
       tester,
       session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
     );
-    await tester.tap(find.text('允许访问')); // 授权后自动开始
-    // 模拟的一轮：2 个节拍扫描与核对，最新的 12 个文件各 4 个节拍
-    await tester.pump(const Duration(milliseconds: 10 * 70));
+    await tester.tap(find.text('允许访问')); // 授权后自动扫描、核对
+    await tester.pump(const Duration(milliseconds: 35));
+    await tester.pumpAndSettle();
+    // 选中最新的 12 张：每张 4 个节拍，其中一张下载失败
+    await native.backup.backUp([for (var i = 229; i <= 240; i++) 'fake/$i'], null);
+    await tester.pump(const Duration(milliseconds: 10 * 60));
     await tester.pumpAndSettle();
     expect(find.text('开始'), findsOneWidget);
 

@@ -2,6 +2,7 @@ import Flutter
 import Foundation
 import Photos
 import PhotosUI  // presentLimitedLibraryPicker 在 PhotosUI 中
+import PhotoNestAPI
 import PhotoNestBackup
 import PhotoNestCore
 import UIKit
@@ -108,28 +109,57 @@ final class BackupHost: BackupApi {
         return GridPage(total: Int64(total), items: rows.map(GridItem.init))
     }
 
-    func backUpNow(ids: [String]) async throws -> Int64 {
-        Int64(await controller.backUpNow(ids))
+    func backUp(ids: [String], albumId: String?) async throws -> Int64 {
+        Int64(await controller.backUp(ids, albumID: albumId))
     }
 
-    func setExcluded(ids: [String], excluded: Bool) async throws -> Int64 {
-        Int64(await controller.setExcluded(ids, excluded))
+    func cancel(ids: [String]) async throws -> Int64 {
+        Int64(await controller.cancel(ids))
+    }
+}
+
+final class CloudHost: CloudApi {
+    func albums() async throws -> [CloudAlbum] {
+        do {
+            return try await connection().albums().map(CloudAlbum.init)
+        } catch {
+            throw nativeError(error)
+        }
+    }
+
+    func createAlbum(title: String) async throws -> CloudAlbum {
+        do {
+            return CloudAlbum(try await connection().createAlbum(title: title))
+        } catch {
+            throw nativeError(error)
+        }
+    }
+
+    private func connection() async throws -> ServerConnection {
+        guard let connection = await AppServices.shared.connections.current() else {
+            throw ConnectionError.notLoggedIn
+        }
+        return connection
+    }
+}
+
+extension CloudAlbum {
+    init(_ album: Components.Schemas.Album) {
+        self.init(
+            id: album.id, title: album.title, assetCount: Int64(album.assetCount),
+            coverUrl: album.cover?.value1.urls.thumb)
     }
 }
 
 extension GridItem {
     init(_ item: BackupItem) {
         let state: ItemBackupState
-        if item.excluded {
-            state = .excluded
-        } else {
-            switch item.state {
-            case .pending: state = .pending
-            case .checking, .exporting, .uploading: state = .inFlight
-            case .done: state = .done
-            case .failed: state = .failed
-            case .skipped: state = .skipped
-            }
+        switch item.state {
+        case .pending: state = item.queued ? .queued : .notSelected
+        case .checking, .exporting, .uploading: state = .inFlight
+        case .done: state = .done
+        case .failed: state = .failed
+        case .skipped: state = .skipped
         }
         self.init(
             id: item.localIdentifier, mediaType: item.mediaType,

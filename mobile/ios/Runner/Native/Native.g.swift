@@ -199,15 +199,16 @@ enum BackupPhase: Int, CaseIterable {
 
 /// 相册网格里每一项的备份状态
 enum ItemBackupState: Int, CaseIterable {
-  case pending = 0
+  /// 没选、服务端也没有
+  case notSelected = 0
+  /// 选了要备份，等待上传
+  case queued = 1
   /// 正在核对、导出或上传
-  case inFlight = 1
-  case done = 2
-  case failed = 3
+  case inFlight = 2
+  case done = 3
+  case failed = 4
   /// 服务端已彻底删除，不再上传
-  case skipped = 4
-  /// 用户选了“不备份”
-  case excluded = 5
+  case skipped = 5
 }
 
 enum PhotoAuthorization: Int, CaseIterable {
@@ -321,15 +322,19 @@ struct LoginRequest: Hashable, CustomStringConvertible {
 
 /// Generated class from Pigeon that represents data sent in messages.
 struct BackupCounts: Hashable, CustomStringConvertible {
-  /// 要备份的项目数（不含“不备份”的）
+  /// 相册中的全部
   var total: Int64
+  /// 服务端已有（本机上传的，或核对发现已有的）
   var done: Int64
   var skipped: Int64
+  /// 选了要备份、等待上传
   var pending: Int64
   var inFlight: Int64
   var failed: Int64
-  /// 用户选了“不备份”的（不计入 total 与其他各项）
-  var excluded: Int64
+  /// 没选、服务端也没有
+  var notSelected: Int64
+  /// 选了要备份的（含已完成的），算进度用
+  var selected: Int64
   var doneBytes: Int64
 
 
@@ -341,8 +346,9 @@ struct BackupCounts: Hashable, CustomStringConvertible {
     let pending = pigeonVar_list[3] as! Int64
     let inFlight = pigeonVar_list[4] as! Int64
     let failed = pigeonVar_list[5] as! Int64
-    let excluded = pigeonVar_list[6] as! Int64
-    let doneBytes = pigeonVar_list[7] as! Int64
+    let notSelected = pigeonVar_list[6] as! Int64
+    let selected = pigeonVar_list[7] as! Int64
+    let doneBytes = pigeonVar_list[8] as! Int64
 
     return BackupCounts(
       total: total,
@@ -351,7 +357,8 @@ struct BackupCounts: Hashable, CustomStringConvertible {
       pending: pending,
       inFlight: inFlight,
       failed: failed,
-      excluded: excluded,
+      notSelected: notSelected,
+      selected: selected,
       doneBytes: doneBytes
     )
   }
@@ -363,7 +370,8 @@ struct BackupCounts: Hashable, CustomStringConvertible {
       pending,
       inFlight,
       failed,
-      excluded,
+      notSelected,
+      selected,
       doneBytes,
     ]
   }
@@ -371,7 +379,7 @@ struct BackupCounts: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.total, rhs.total) && NativePigeonInternal.deepEquals(lhs.done, rhs.done) && NativePigeonInternal.deepEquals(lhs.skipped, rhs.skipped) && NativePigeonInternal.deepEquals(lhs.pending, rhs.pending) && NativePigeonInternal.deepEquals(lhs.inFlight, rhs.inFlight) && NativePigeonInternal.deepEquals(lhs.failed, rhs.failed) && NativePigeonInternal.deepEquals(lhs.excluded, rhs.excluded) && NativePigeonInternal.deepEquals(lhs.doneBytes, rhs.doneBytes)
+    return NativePigeonInternal.deepEquals(lhs.total, rhs.total) && NativePigeonInternal.deepEquals(lhs.done, rhs.done) && NativePigeonInternal.deepEquals(lhs.skipped, rhs.skipped) && NativePigeonInternal.deepEquals(lhs.pending, rhs.pending) && NativePigeonInternal.deepEquals(lhs.inFlight, rhs.inFlight) && NativePigeonInternal.deepEquals(lhs.failed, rhs.failed) && NativePigeonInternal.deepEquals(lhs.notSelected, rhs.notSelected) && NativePigeonInternal.deepEquals(lhs.selected, rhs.selected) && NativePigeonInternal.deepEquals(lhs.doneBytes, rhs.doneBytes)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -382,12 +390,13 @@ struct BackupCounts: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: pending, hasher: &hasher)
     NativePigeonInternal.deepHash(value: inFlight, hasher: &hasher)
     NativePigeonInternal.deepHash(value: failed, hasher: &hasher)
-    NativePigeonInternal.deepHash(value: excluded, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: notSelected, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: selected, hasher: &hasher)
     NativePigeonInternal.deepHash(value: doneBytes, hasher: &hasher)
   }
 
   public var description: String {
-    return "BackupCounts(total: \(String(describing: total)), done: \(String(describing: done)), skipped: \(String(describing: skipped)), pending: \(String(describing: pending)), inFlight: \(String(describing: inFlight)), failed: \(String(describing: failed)), excluded: \(String(describing: excluded)), doneBytes: \(String(describing: doneBytes)))"
+    return "BackupCounts(total: \(String(describing: total)), done: \(String(describing: done)), skipped: \(String(describing: skipped)), pending: \(String(describing: pending)), inFlight: \(String(describing: inFlight)), failed: \(String(describing: failed)), notSelected: \(String(describing: notSelected)), selected: \(String(describing: selected)), doneBytes: \(String(describing: doneBytes)))"
   }
 }
 
@@ -835,6 +844,59 @@ struct GridPage: Hashable, CustomStringConvertible {
   }
 }
 
+/// 云端相册（自己的）
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct CloudAlbum: Hashable, CustomStringConvertible {
+  var id: String
+  var title: String
+  var assetCount: Int64
+  /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
+  var coverUrl: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> CloudAlbum? {
+    let id = pigeonVar_list[0] as! String
+    let title = pigeonVar_list[1] as! String
+    let assetCount = pigeonVar_list[2] as! Int64
+    let coverUrl: String? = nilOrValue(pigeonVar_list[3])
+
+    return CloudAlbum(
+      id: id,
+      title: title,
+      assetCount: assetCount,
+      coverUrl: coverUrl
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      title,
+      assetCount,
+      coverUrl,
+    ]
+  }
+  static func == (lhs: CloudAlbum, rhs: CloudAlbum) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.title, rhs.title) && NativePigeonInternal.deepEquals(lhs.assetCount, rhs.assetCount) && NativePigeonInternal.deepEquals(lhs.coverUrl, rhs.coverUrl)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("CloudAlbum")
+    NativePigeonInternal.deepHash(value: id, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: title, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: assetCount, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: coverUrl, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "CloudAlbum(id: \(String(describing: id)), title: \(String(describing: title)), assetCount: \(String(describing: assetCount)), coverUrl: \(String(describing: coverUrl)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct AlbumInfo: Hashable, CustomStringConvertible {
   var id: String
@@ -935,6 +997,8 @@ private class NativePigeonCodecReader: FlutterStandardReader {
     case 142:
       return GridPage.fromList(self.readValue() as! [Any?])
     case 143:
+      return CloudAlbum.fromList(self.readValue() as! [Any?])
+    case 144:
       return AlbumInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -986,8 +1050,11 @@ private class NativePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? GridPage {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? AlbumInfo {
+    } else if let value = value as? CloudAlbum {
       super.writeByte(143)
+      super.writeValue(value.toList())
+    } else if let value = value as? AlbumInfo {
+      super.writeByte(144)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1110,10 +1177,11 @@ protocol BackupApi {
   func resetLocalRecords() async throws
   /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
   func items(offset: Int64, limit: Int64) async throws -> GridPage
-  /// “立即备份”：恢复“不备份”的、失败的立即重试，并排到最前面，然后开始备份。返回要处理的数量（已备份的不算）
-  func backUpNow(ids: [String]) async throws -> Int64
-  /// “不备份” / 恢复备份，返回改动的数量（已备份的不会设为不备份）
-  func setExcluded(ids: [String], excluded: Bool) async throws -> Int64
+  /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；
+  /// 已备份的直接加入相册。返回要上传的数量（已备份的不算）
+  func backUp(ids: [String], albumId: String?) async throws -> Int64
+  /// 取消备份：还没开始上传的不再上传、不再加入相册；正在上传的让它传完。返回取消的数量
+  func cancel(ids: [String]) async throws -> Int64
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1259,15 +1327,17 @@ class BackupApiSetup {
     } else {
       itemsChannel.setMessageHandler(nil)
     }
-    /// “立即备份”：恢复“不备份”的、失败的立即重试，并排到最前面，然后开始备份。返回要处理的数量（已备份的不算）
-    let backUpNowChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.backUpNow\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；
+    /// 已备份的直接加入相册。返回要上传的数量（已备份的不算）
+    let backUpChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.backUp\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      backUpNowChannel.setMessageHandler { message, reply in
+      backUpChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let idsArg = args[0] as! [String]
+        let albumIdArg: String? = nilOrValue(args[1])
         Task { @MainActor in
           do {
-            let result = try await api.backUpNow(ids: idsArg)
+            let result = try await api.backUp(ids: idsArg, albumId: albumIdArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1275,18 +1345,17 @@ class BackupApiSetup {
         }
       }
     } else {
-      backUpNowChannel.setMessageHandler(nil)
+      backUpChannel.setMessageHandler(nil)
     }
-    /// “不备份” / 恢复备份，返回改动的数量（已备份的不会设为不备份）
-    let setExcludedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.setExcluded\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// 取消备份：还没开始上传的不再上传、不再加入相册；正在上传的让它传完。返回取消的数量
+    let cancelChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.cancel\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      setExcludedChannel.setMessageHandler { message, reply in
+      cancelChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let idsArg = args[0] as! [String]
-        let excludedArg = args[1] as! Bool
         Task { @MainActor in
           do {
-            let result = try await api.setExcluded(ids: idsArg, excluded: excludedArg)
+            let result = try await api.cancel(ids: idsArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1294,7 +1363,55 @@ class BackupApiSetup {
         }
       }
     } else {
-      setExcludedChannel.setMessageHandler(nil)
+      cancelChannel.setMessageHandler(nil)
+    }
+  }
+}
+/// 云端相册：备份时选择目标相册
+///
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol CloudApi {
+  func albums() async throws -> [CloudAlbum]
+  func createAlbum(title: String) async throws -> CloudAlbum
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class CloudApiSetup {
+  static var codec: FlutterStandardMessageCodec { NativePigeonCodec.shared }
+  /// Sets up an instance of `CloudApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: CloudApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    let albumsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.albums\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      albumsChannel.setMessageHandler { _, reply in
+        Task { @MainActor in
+          do {
+            let result = try await api.albums()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      albumsChannel.setMessageHandler(nil)
+    }
+    let createAlbumChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.createAlbum\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      createAlbumChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let titleArg = args[0] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.createAlbum(title: titleArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      createAlbumChannel.setMessageHandler(nil)
     }
   }
 }

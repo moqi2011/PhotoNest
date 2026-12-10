@@ -27,10 +27,10 @@ class BackupDetailsPage extends ConsumerWidget {
           ...backupNotices(context, ref, s, authorization),
           _StatusCard(snapshot: s, authorization: authorization),
           Section(
-            footer: '在备份页点“选择”，可以把照片设为“不备份”或“立即备份”。',
+            footer: '在备份页点“选择”，选好照片和目标相册，照片会在后台上传。“未备份”是没选、服务器上也没有的。',
             children: [
               InfoTile(title: '已备份', value: '${s.counts.done + s.counts.skipped}'),
-              InfoTile(title: '待备份', value: '${s.counts.pending + s.counts.inFlight}'),
+              InfoTile(title: '等待上传', value: '${s.counts.pending + s.counts.inFlight}'),
               CupertinoListTile(
                 title: const Text('失败'),
                 additionalInfo: Text(
@@ -40,7 +40,7 @@ class BackupDetailsPage extends ConsumerWidget {
                 trailing: const CupertinoListTileChevron(),
                 onTap: () => openFailed(context),
               ),
-              InfoTile(title: '不备份', value: '${s.counts.excluded}'),
+              InfoTile(title: '未备份', value: '${s.counts.notSelected}'),
             ],
           ),
           if (s.uploads.isNotEmpty)
@@ -103,7 +103,12 @@ class _StatusCard extends ConsumerWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              Text('${counts.done + counts.skipped} / ${counts.total}', style: secondary),
+              Text(
+                counts.selected == 0
+                    ? '还没有选择照片'
+                    : '选中的 ${counts.selected - counts.pending - counts.inFlight - counts.failed} / ${counts.selected}',
+                style: secondary,
+              ),
               const Spacer(),
               Text('已备份 ${formatBytes(counts.doneBytes)}', style: secondary),
             ],

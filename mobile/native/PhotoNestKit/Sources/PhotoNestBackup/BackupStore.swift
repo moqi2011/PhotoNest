@@ -53,10 +53,14 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
     public var title: String?
     /// 原始文件总大小，导出后才知道
     public var size: Int64?
-    /// 用户选了“不备份”：不再处理（已在上传的让它传完），也不计入待备份
-    public var excluded: Bool
-    /// 用户选了“立即备份”的排在前面（数字大的先处理）
+    /// 用户选了要备份。没选的只核对服务端是否已有（L2，不导出、不上传）
+    public var queued: Bool
+    /// 备份完成后要加入的云端相册（逗号分隔的 ID），加入后清除
+    public var albumIDs: String
+    /// 后选的排在前面（数字大的先处理）
     public var priority: Int
+    /// 没选的照片已按云标识核对过（服务端没有）；照片修改后重新核对
+    public var checked: Bool
     public var updatedAt: Date
 
     public init(_ item: LibraryItem, now: Date) {
@@ -68,12 +72,15 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
         subtypes = item.subtypes.joined(separator: ",")
         state = .pending
         failures = 0
-        excluded = false
+        queued = false
+        albumIDs = ""
         priority = 0
+        checked = false
         updatedAt = now
     }
 
     public var subtypeList: [String] { subtypes.split(separator: ",").map(String.init) }
+    public var albumIDList: [String] { albumIDs.split(separator: ",").map(String.init) }
 
     var record: LocalAssetRecord {
         get {
@@ -90,24 +97,28 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
     }
 }
 
-/// 各状态的数量
+/// 各状态的数量。total 是相册中的全部；pending、failed 只算选了要备份的
 public struct BackupSummary: Sendable, Equatable {
     public var total = 0
+    /// 服务端已有（本机上传的，或核对发现已有的）
     public var done = 0
     public var skipped = 0
+    /// 选了要备份、等待上传
     public var pending = 0
     public var inFlight = 0
     public var failed = 0
-    /// 用户选了“不备份”的（不计入上面各项与 total）
-    public var excluded = 0
+    /// 没选、服务端也没有的
+    public var notSelected = 0
+    /// 选了要备份的（含已完成的），算进度用
+    public var selected = 0
     /// 已备份的原始文件大小（只统计本机上传或导出过的）
     public var doneBytes: Int64 = 0
 
     public init() {}
 
-    /// 已处理完（服务端已有或不再上传）的比例
+    /// 选了要备份的当中已处理完的比例
     public var fraction: Double {
-        total == 0 ? 0 : Double(done + skipped) / Double(total)
+        selected == 0 ? 0 : Double(selected - remaining) / Double(selected)
     }
 
     public var remaining: Int { pending + inFlight + failed }
@@ -158,12 +169,16 @@ public final class BackupStore: Sendable {
                 t.column("updatedAt", .datetime).notNull()
             }
         }
-        // v2：相册网格里的“不备份”“立即备份”
+        // v2：手动选择要备份的照片与目标相册。v1 时全部自动备份，升级后只保留进行中与失败的为“已选”
         migrator.registerMigration("v2") { db in
             try db.alter(table: BackupItem.databaseTableName) { t in
-                t.add(column: "excluded", .boolean).notNull().defaults(to: false)
+                t.add(column: "queued", .boolean).notNull().defaults(to: false)
+                t.add(column: "albumIDs", .text).notNull().defaults(to: "")
                 t.add(column: "priority", .integer).notNull().defaults(to: 0)
+                t.add(column: "checked", .boolean).notNull().defaults(to: false)
             }
+            try db.execute(
+                sql: "UPDATE backup_item SET queued = 1 WHERE state IN ('checking', 'exporting', 'uploading', 'failed')")
             try db.create(index: "backup_item_createdAt", on: BackupItem.databaseTableName, columns: ["createdAt"])
         }
         return migrator
@@ -189,6 +204,7 @@ public final class BackupStore: Sendable {
                     stored.record = record
                     stored.uploadID = nil
                     stored.lastError = nil
+                    stored.checked = false
                     result.modified += 1
                     changed = true
                 }
@@ -215,11 +231,11 @@ public final class BackupStore: Sendable {
         }
     }
 
-    /// 等待处理的记录：pending，以及到了重试时间的 failed；不含“不备份”的。“立即备份”的在前，其次新拍的优先。
+    /// 等待上传的记录：选了要备份的 pending，以及到了重试时间的 failed。后选的在前，其次新拍的优先。
     public func due(limit: Int, now: Date) throws -> [BackupItem] {
         try database.read { db in
             try BackupItem
-                .filter(Column("excluded") == false)
+                .filter(Column("queued") == true)
                 .filter(
                     Column("state") == BackupState.pending
                         || (Column("state") == BackupState.failed && Column("retryAt") != nil
@@ -285,7 +301,7 @@ public final class BackupStore: Sendable {
             try String.fetchAll(
                 db,
                 BackupItem.select(Column("localIdentifier"))
-                    .filter(Column("state") == BackupState.failed && Column("excluded") == false))
+                    .filter(Column("state") == BackupState.failed))
         }
         for id in failed { try apply(.retry, to: id, now: now) }
         return failed.count
@@ -293,7 +309,7 @@ public final class BackupStore: Sendable {
 
     public func failedItems(limit: Int = 500) throws -> [BackupItem] {
         try database.read { db in
-            try BackupItem.filter(Column("state") == BackupState.failed && Column("excluded") == false)
+            try BackupItem.filter(Column("state") == BackupState.failed)
                 .order(Column("updatedAt").desc).limit(limit).fetchAll(db)
         }
     }
@@ -302,29 +318,51 @@ public final class BackupStore: Sendable {
         try database.read { db in
             var summary = BackupSummary()
             let rows = try Row.fetchAll(
-                db, sql: "SELECT state, COUNT(*) AS n FROM backup_item WHERE excluded = 0 GROUP BY state")
+                db, sql: "SELECT state, queued, COUNT(*) AS n FROM backup_item GROUP BY state, queued")
             for row in rows {
                 let count: Int = row["n"]
+                let queued: Bool = row["queued"]
                 summary.total += count
+                if queued { summary.selected += count }
                 switch BackupState(rawValue: row["state"]) {
                 case .done: summary.done += count
                 case .skipped: summary.skipped += count
-                case .pending: summary.pending += count
+                case .pending: if queued { summary.pending += count } else { summary.notSelected += count }
                 case .failed: summary.failed += count
                 case .checking, .exporting, .uploading: summary.inFlight += count
                 case nil: break
                 }
             }
-            summary.excluded = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM backup_item WHERE excluded = 1") ?? 0
             summary.doneBytes = try Int64.fetchOne(
                 db, sql: "SELECT COALESCE(SUM(size), 0) FROM backup_item WHERE state = 'done'") ?? 0
             return summary
         }
     }
 
+    // MARK: - 核对没选的照片（L2）
+
+    /// 没选、还没核对过的照片，新拍的优先
+    public func unchecked(limit: Int) throws -> [BackupItem] {
+        try database.read { db in
+            try BackupItem
+                .filter(Column("queued") == false && Column("checked") == false && Column("state") == BackupState.pending)
+                .order(Column("createdAt").desc).limit(limit).fetchAll(db)
+        }
+    }
+
+    /// 核对过、服务端没有：留在 pending，不再重复核对
+    public func markChecked(_ localIdentifier: String, cloudIdentifier: String?, now: Date) throws {
+        try database.write { db in
+            try BackupItem.filter(key: localIdentifier)
+                .updateAll(
+                    db, Column("checked").set(to: true), Column("cloudIdentifier").set(to: cloudIdentifier),
+                    Column("updatedAt").set(to: now))
+        }
+    }
+
     // MARK: - 相册网格
 
-    /// 记录总数（相册网格的项目数，含“不备份”的）
+    /// 记录总数（相册网格的项目数）
     public func count() throws -> Int {
         try database.read { db in try BackupItem.fetchCount(db) }
     }
@@ -337,27 +375,23 @@ public final class BackupStore: Sendable {
         }
     }
 
-    /// “不备份” / 恢复备份；返回改动的数量。已备份的（done、skipped）不会设为不备份。
+    /// 选中的照片要备份（到 `albumID`，nil 表示只进照片库）：排到最前面，失败的立即重试；已备份的只加入相册。
+    /// 返回要上传的数量（已备份的不算）。
     @discardableResult
-    public func setExcluded(_ localIdentifiers: [String], _ excluded: Bool, now: Date) throws -> Int {
-        try database.write { db in
-            var request = BackupItem.filter(keys: localIdentifiers).filter(Column("excluded") != excluded)
-            if excluded {
-                request = request.filter(![BackupState.done, BackupState.skipped].contains(Column("state")))
-            }
-            return try request.updateAll(db, Column("excluded").set(to: excluded), Column("updatedAt").set(to: now))
-        }
-    }
-
-    /// “立即备份”：恢复备份、失败的立即重试，并排到最前面。返回需要处理的数量（已备份的不算）。
-    @discardableResult
-    public func prioritize(_ localIdentifiers: [String], now: Date) throws -> Int {
+    public func queue(_ localIdentifiers: [String], albumID: String?, now: Date) throws -> Int {
         let failed = try database.write { db in
             let top = try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(priority), 0) FROM backup_item") ?? 0
-            try BackupItem.filter(keys: localIdentifiers)
-                .updateAll(
-                    db, Column("excluded").set(to: false), Column("priority").set(to: top + 1),
-                    Column("updatedAt").set(to: now))
+            for var item in try BackupItem.filter(keys: localIdentifiers).fetchAll(db) {
+                if item.state != .done, item.state != .skipped {
+                    item.queued = true
+                    item.priority = top + 1
+                }
+                if let albumID, item.state != .skipped, !item.albumIDList.contains(albumID) {
+                    item.albumIDs = (item.albumIDList + [albumID]).joined(separator: ",")
+                }
+                item.updatedAt = now
+                try item.update(db)
+            }
             return try String.fetchAll(
                 db,
                 BackupItem.select(Column("localIdentifier"))
@@ -369,6 +403,55 @@ public final class BackupStore: Sendable {
                 .filter([BackupState.pending, BackupState.checking, BackupState.exporting, BackupState.uploading]
                     .contains(Column("state")))
                 .fetchCount(db)
+        }
+    }
+
+    /// 取消备份：还没开始上传的不再上传，也不再加入相册；正在上传的让它传完。返回取消的数量。
+    /// 备份引擎这一批中正在核对、等待导出的（checking、exporting）只去掉“已选”，由引擎在导出前放回 pending。
+    @discardableResult
+    public func unqueue(_ localIdentifiers: [String], now: Date) throws -> Int {
+        let ids = try database.read { db in
+            try String.fetchAll(
+                db,
+                BackupItem.select(Column("localIdentifier")).filter(keys: localIdentifiers)
+                    .filter(Column("queued") == true)
+                    .filter(
+                        [BackupState.pending, BackupState.failed, BackupState.checking, BackupState.exporting]
+                            .contains(Column("state"))))
+        }
+        for id in ids where try item(id)?.state == .failed { try apply(.retry, to: id, now: now) }
+        try database.write { db in
+            try BackupItem.filter(keys: ids)
+                .updateAll(
+                    db, Column("queued").set(to: false), Column("albumIDs").set(to: ""), Column("priority").set(to: 0),
+                    Column("failures").set(to: 0), Column("checked").set(to: false), Column("updatedAt").set(to: now))
+        }
+        return ids.count
+    }
+
+    /// 已备份、还要加入相册的：按相册分组的 (相册, [(localIdentifier, 服务端 Asset ID)])
+    public func pendingAlbumAdditions() throws -> [String: [(localIdentifier: String, assetID: String)]] {
+        let items = try database.read { db in
+            try BackupItem.filter(Column("albumIDs") != "" && Column("state") == BackupState.done)
+                .filter(Column("serverAssetID") != nil).fetchAll(db)
+        }
+        var result: [String: [(localIdentifier: String, assetID: String)]] = [:]
+        for item in items {
+            for album in item.albumIDList { result[album, default: []].append((item.localIdentifier, item.serverAssetID!)) }
+        }
+        return result
+    }
+
+    /// 加入相册后（或相册已不存在）清除这些记录中的这个相册；服务端已删除的照片不会再加入相册，一并清除
+    public func clearAlbum(_ albumID: String, from localIdentifiers: [String], now: Date) throws {
+        try database.write { db in
+            for var item in try BackupItem.filter(keys: localIdentifiers).fetchAll(db) {
+                item.albumIDs = item.albumIDList.filter { $0 != albumID }.joined(separator: ",")
+                item.updatedAt = now
+                try item.update(db)
+            }
+            try BackupItem.filter(Column("state") == BackupState.skipped && Column("albumIDs") != "")
+                .updateAll(db, Column("albumIDs").set(to: ""))
         }
     }
 

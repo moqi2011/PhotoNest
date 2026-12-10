@@ -2,14 +2,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:photonest/backup/format.dart';
 import 'package:photonest/native/bridge.dart';
 
-BackupCounts counts({int total = 0, int done = 0, int skipped = 0, int pending = 0, int failed = 0}) => BackupCounts(
+BackupCounts counts({
+  int total = 0,
+  int done = 0,
+  int skipped = 0,
+  int pending = 0,
+  int failed = 0,
+  int notSelected = 0,
+  int? selected,
+}) => BackupCounts(
   total: total,
   done: done,
   skipped: skipped,
   pending: pending,
   inFlight: 0,
-  excluded: 0,
   failed: failed,
+  notSelected: notSelected,
+  // 默认：没选的以外都是选中要备份的
+  selected: selected ?? total - notSelected,
   doneBytes: 0,
 );
 
@@ -34,6 +44,14 @@ void main() {
   group('阶段文字', () {
     test('空闲时区分：全部已备份、后台上传中、尚未开始、已停止', () {
       expect(phaseText(snapshot(BackupPhase.idle, c: counts(total: 3, done: 2, skipped: 1))), '全部照片已备份');
+      expect(
+        phaseText(snapshot(BackupPhase.idle, c: counts(total: 5, done: 3, notSelected: 2, selected: 1))),
+        '选中的照片已全部备份',
+      );
+      expect(
+        phaseText(snapshot(BackupPhase.idle, c: counts(total: 5, done: 3, notSelected: 2, selected: 0))),
+        '选择照片开始备份',
+      );
       expect(
         phaseText(
           snapshot(
@@ -64,9 +82,10 @@ void main() {
     });
   });
 
-  test('进度：已备份与跳过的都算完成', () {
+  test('进度：选中要备份的当中，已备份与跳过的都算完成', () {
     expect(progressFraction(counts()), 0);
     expect(progressFraction(counts(total: 4, done: 1, skipped: 1, pending: 2)), 0.5);
+    expect(progressFraction(counts(total: 10, done: 6, pending: 1, notSelected: 3, selected: 2)), 0.5);
   });
 
   test('字节数', () {
@@ -105,7 +124,8 @@ void main() {
   });
 
   test('网格上方状态行的补充', () {
-    expect(statusDetails(counts(total: 5, done: 4, skipped: 1)), '5 项');
+    expect(statusDetails(counts(total: 5, done: 4, skipped: 1)), '已备份 5 / 5');
+    expect(statusDetails(counts(total: 5, done: 3, notSelected: 2)), '已备份 3 / 5');
     expect(statusDetails(counts(total: 5, done: 2, pending: 2, failed: 1)), '剩余 2 · 1 项失败');
     expect(statusDetails(counts(total: 5, done: 4, failed: 1)), '');
     expect(statusDetails(counts()), '');

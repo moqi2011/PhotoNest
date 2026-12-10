@@ -9,6 +9,7 @@ class NativeBridge {
   NativeBridge({
     required this.session,
     required this.backup,
+    required this.cloud,
     required this.library,
     required this.diagnostics,
     required this.events,
@@ -21,6 +22,7 @@ class NativeBridge {
     return NativeBridge(
       session: SessionApi(),
       backup: BackupApi(),
+      cloud: CloudApi(),
       library: LibraryApi(),
       diagnostics: DiagnosticsApi(),
       events: events,
@@ -29,6 +31,7 @@ class NativeBridge {
 
   final SessionApi session;
   final BackupApi backup;
+  final CloudApi cloud;
   final LibraryApi library;
   final DiagnosticsApi diagnostics;
   final NativeEventsHub events;
