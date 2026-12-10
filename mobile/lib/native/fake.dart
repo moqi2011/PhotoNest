@@ -259,6 +259,7 @@ class FakeBackupApi extends BackupApi {
           _chunk += 1;
         } else {
           _current!.state = ItemBackupState.done;
+          cloud.uploaded(_current!.assetId);
           _addToAlbums(_current!);
           _next();
         }
@@ -480,12 +481,59 @@ class FakeCloudApi extends CloudApi {
   var _next = 4;
   static const _pageSize = 60;
 
+  /// 服务端的图库：较早的照片已在服务端（与模拟备份的核对一致：最新 12 张没有，223 已彻底删除）
+  late final _library = <String>{
+    for (var i = 1; i <= libraryCount - 12; i++)
+      if (i != libraryCount - 12 - 5) 'asset-$i',
+  };
+
   void add(String albumId, Iterable<String> assetIds) => _members[albumId]?.addAll(assetIds);
+
+  /// 模拟的上传完成
+  void uploaded(String assetId) => _library.add(assetId);
+
+  DateTime _takenAt(String assetId) =>
+      DateTime(2026, 12, 9, 18).subtract(Duration(hours: (libraryCount - _number(assetId)) * 7));
+
+  CloudAsset _asset(String id) => CloudAsset(
+    id: id,
+    mediaType: _number(id) % 9 == 0 ? 'video' : (_number(id) % 6 == 0 ? 'live_photo' : 'photo'),
+    takenAtMs: _takenAt(id).millisecondsSinceEpoch,
+    localIdentifier: 'fake/${_number(id)}',
+  );
+
+  CloudAssetPage _page(List<String> all, String? cursor) {
+    final start = cursor == null ? 0 : int.parse(cursor);
+    final end = (start + _pageSize).clamp(0, all.length);
+    return CloudAssetPage(
+      items: [for (final id in all.sublist(start, end)) _asset(id)],
+      nextCursor: end < all.length ? '$end' : null,
+    );
+  }
+
+  List<String> _newestFirst(Iterable<String> ids) => ids.toList()..sort((a, b) => _number(b) - _number(a));
+
+  @override
+  Future<List<CloudBucket>> libraryBuckets() async {
+    final buckets = <CloudBucket>[];
+    for (final id in _newestFirst(_library)) {
+      final t = _takenAt(id);
+      if (buckets.isNotEmpty && buckets.last.year == t.year && buckets.last.month == t.month) {
+        buckets.last.count += 1;
+      } else {
+        buckets.add(CloudBucket(year: t.year, month: t.month, count: 1));
+      }
+    }
+    return buckets;
+  }
+
+  @override
+  Future<CloudAssetPage> libraryAssets(String? cursor) async => _page(_newestFirst(_library), cursor);
 
   static int _number(String assetId) => int.parse(assetId.substring('asset-'.length));
 
   /// 新拍的在前
-  List<String> _sorted(String albumId) => _members[albumId]!.toList()..sort((a, b) => _number(b) - _number(a));
+  List<String> _sorted(String albumId) => _newestFirst(_members[albumId]!);
 
   @override
   Future<List<CloudAlbum>> albums() async => [
@@ -513,29 +561,8 @@ class FakeCloudApi extends CloudApi {
   Future<List<String>> albumAssetIds(String albumId) async => _album(albumId).toList();
 
   @override
-  Future<CloudAssetPage> albumAssets(String albumId, String? cursor) async {
-    _album(albumId);
-    final all = _sorted(albumId);
-    final start = cursor == null ? 0 : int.parse(cursor);
-    final end = (start + _pageSize).clamp(0, all.length);
-    return CloudAssetPage(
-      items: [
-        for (final id in all.sublist(start, end))
-          CloudAsset(
-            id: id,
-            mediaType: _number(id) % 9 == 0 ? 'video' : (_number(id) % 6 == 0 ? 'live_photo' : 'photo'),
-            takenAtMs: DateTime(
-              2026,
-              12,
-              9,
-              18,
-            ).subtract(Duration(hours: (libraryCount - _number(id)) * 7)).millisecondsSinceEpoch,
-            localIdentifier: 'fake/${_number(id)}',
-          ),
-      ],
-      nextCursor: end < all.length ? '$end' : null,
-    );
-  }
+  Future<CloudAssetPage> albumAssets(String albumId, String? cursor) async =>
+      _page(_newestFirst(_album(albumId)), cursor);
 
   @override
   Future<int> removeAssets(String albumId, List<String> assetIds) async {

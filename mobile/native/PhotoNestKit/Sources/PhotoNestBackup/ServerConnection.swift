@@ -287,6 +287,15 @@ public actor ServerConnection {
         }
     }
 
+    /// 图库每月的数量（新的月份在前），用于时间线的总数与日期
+    public func monthBuckets() async throws -> [Components.Schemas.Bucket] {
+        let output = try await authorized.assetsBucketsRetrieve(query: .init(granularity: .month))
+        switch output {
+        case .ok(let ok): return try ok.body.json.buckets
+        default: throw unexpected("读取图库统计", output)
+        }
+    }
+
     /// 从相册移除（照片本身保留）；相册不存在时返回 false
     public func removeFromAlbum(_ albumID: String, assetIDs: [String]) async throws -> Bool {
         for start in stride(from: 0, to: assetIDs.count, by: 1000) {

@@ -141,6 +141,31 @@ final class CloudHost: CloudApi {
             throw nativeError(error)
         }
         guard let page else { throw NativeError(code: "not_found", message: "相册已不存在", details: nil) }
+        return cloudPage(page)
+    }
+
+    func libraryBuckets() async throws -> [CloudBucket] {
+        do {
+            return try await connection().monthBuckets().compactMap { bucket in
+                // date 是当月 1 日：YYYY-MM-01
+                let parts = bucket.date.split(separator: "-").compactMap { Int64($0) }
+                guard parts.count >= 2 else { return nil }
+                return CloudBucket(year: parts[0], month: parts[1], count: Int64(bucket.count))
+            }
+        } catch {
+            throw nativeError(error)
+        }
+    }
+
+    func libraryAssets(cursor: String?) async throws -> CloudAssetPage {
+        do {
+            return cloudPage(try await connection().assets(cursor: cursor))
+        } catch {
+            throw nativeError(error)
+        }
+    }
+
+    private func cloudPage(_ page: Components.Schemas.AssetPage) -> CloudAssetPage {
         let local = localIDs(page.results.map(\.id))
         return CloudAssetPage(
             items: page.results.map { asset in

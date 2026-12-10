@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'albums/albums_page.dart';
+import 'library/library_page.dart';
 import 'common/theme.dart';
 import 'login/login_page.dart';
 import 'native/bridge.dart';
@@ -52,7 +53,7 @@ class _RootState extends ConsumerState<_Root> {
   }
 }
 
-/// 两个标签页：相册与设置，各自有导航栈：进入下一级页面时标签栏还在（与 iOS 原生一致）
+/// 与 iOS“照片”一样：图库（全部照片的时间线）、相册，另有设置；各自有导航栈：进入下一级页面时标签栏还在（与 iOS 原生一致）
 class _Home extends StatelessWidget {
   const _Home();
 
@@ -62,8 +63,13 @@ class _Home extends StatelessWidget {
       tabBar: CupertinoTabBar(
         items: const [
           BottomNavigationBarItem(
-            icon: Icon(CupertinoIcons.photo_on_rectangle),
-            activeIcon: Icon(CupertinoIcons.photo_fill_on_rectangle_fill),
+            icon: Icon(CupertinoIcons.photo),
+            activeIcon: Icon(CupertinoIcons.photo_fill),
+            label: '图库',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(CupertinoIcons.rectangle_stack),
+            activeIcon: Icon(CupertinoIcons.rectangle_stack_fill),
             label: '相册',
           ),
           BottomNavigationBarItem(
@@ -75,9 +81,10 @@ class _Home extends StatelessWidget {
       ),
       tabBuilder: (context, index) => CupertinoTabView(
         // 下一级页面的返回按钮显示这个标题（“‹ 设置”）
-        defaultTitle: const ['相册', '设置'][index],
+        defaultTitle: const ['图库', '相册', '设置'][index],
         builder: (context) => switch (index) {
-          0 => const AlbumsPage(),
+          0 => const LibraryPage(),
+          1 => const AlbumsPage(),
           _ => const SettingsPage(),
         },
       ),

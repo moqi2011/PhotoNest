@@ -66,10 +66,16 @@ Future<void> centerOn(WidgetTester tester, String id) async {
   await tester.pumpAndSettle();
 }
 
+/// 切到“相册”标签
+Future<void> openAlbums(WidgetTester tester) async {
+  await tester.tap(find.text('相册'));
+  await tester.pumpAndSettle();
+}
+
 final session = SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s');
 
 void main() {
-  testWidgets('登录：密码错误时显示原生给的提示，正确后进入相册列表', (tester) async {
+  testWidgets('登录：密码错误时显示原生给的提示，正确后进入图库', (tester) async {
     final (_, stub) = await pumpApp(tester);
 
     expect(find.text('登录'), findsOneWidget);
@@ -85,6 +91,9 @@ void main() {
     expect(stub.lastRequest!.lanUrl, 'http://192.168.1.10:8080');
     expect(stub.lastRequest!.wanUrl, isNull);
     await tester.pumpAndSettle();
+    // 首页是图库
+    expect(find.text('227 项'), findsOneWidget);
+    await openAlbums(tester);
     expect(find.text('旅行'), findsOneWidget);
     expect(find.text('2026 三亚'), findsOneWidget);
   });
@@ -94,6 +103,7 @@ void main() {
     Future<int> count(String title) async =>
         (await native.cloud.albums()).firstWhere((a) => a.title == title).assetCount;
     await tester.pumpAndSettle();
+    await openAlbums(tester);
     await tapText(tester, '旅行');
     // 相册中已有的（在 Web 端加入的）
     expect(find.byKey(const ValueKey('asset-210')), findsOneWidget);
@@ -141,6 +151,7 @@ void main() {
   testWidgets('相册：移出相册（照片仍在服务端）；还没传完的可以不加入；新建相册后进入', (tester) async {
     final (native, _) = await pumpApp(tester, session: session);
     await tester.pumpAndSettle();
+    await openAlbums(tester);
     await tapText(tester, '孩子');
     await tester.tap(find.byKey(const ValueKey('asset-179')));
     await tester.pumpAndSettle();
@@ -174,6 +185,34 @@ void main() {
     await tapText(tester, '创建');
     expect(find.text('相册是空的'), findsOneWidget);
     expect(find.text('测试相册'), findsWidgets);
+  });
+
+  testWidgets('图库：全部照片按时间排列，新拍的在最下面，上方显示月份；上传完成后出现', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    expect(find.text('227 项'), findsOneWidget);
+    // 打开时停在最下面：最新的（227、228 在最后一行）在屏幕上，最早的不在
+    expect(find.byKey(const ValueKey('asset-228')), findsOneWidget);
+    expect(find.byKey(const ValueKey('asset-1')), findsNothing);
+    expect(find.text('2026年12月'), findsNothing); // 最上面一行是更早的月份
+    expect(find.byKey(const ValueKey('library-month')), findsOneWidget);
+
+    // 往上滚到最早：按页加载，月份变成最早的
+    for (var i = 0; i < 10 && find.byKey(const ValueKey('asset-1')).evaluate().isEmpty; i++) {
+      await tester.fling(find.byType(CustomScrollView), const Offset(0, 1500), 4000);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const ValueKey('asset-1')), findsOneWidget);
+    final first = await native.cloud.libraryBuckets();
+    expect(find.text('${first.last.year}年${first.last.month}月'), findsOneWidget);
+
+    // 上传一张后出现在图库
+    await native.library.requestAuthorization();
+    await tester.pump(const Duration(milliseconds: 35));
+    await tester.pumpAndSettle();
+    await native.backup.backUp(['fake/240'], null);
+    await tester.pumpAndSettle();
+    expect(find.text('228 项'), findsOneWidget);
   });
 
   testWidgets('设置：修改开关交给原生保存；退出登录回到登录页', (tester) async {
@@ -239,6 +278,7 @@ void main() {
     await native.backup.backUp([for (var i = 229; i <= 240; i++) 'fake/$i'], null);
     await tester.pump(const Duration(milliseconds: 10 * 60));
     await tester.pumpAndSettle();
+    await openAlbums(tester); // 上传状态与提醒在相册列表上方
     expect(find.text('开始'), findsOneWidget);
 
     expect(find.textContaining('备份完成，1 项失败'), findsOneWidget);

@@ -991,6 +991,53 @@ struct CloudAsset: Hashable, CustomStringConvertible {
   }
 }
 
+/// 图库中一个月的照片数量
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct CloudBucket: Hashable, CustomStringConvertible {
+  var year: Int64
+  var month: Int64
+  var count: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> CloudBucket? {
+    let year = pigeonVar_list[0] as! Int64
+    let month = pigeonVar_list[1] as! Int64
+    let count = pigeonVar_list[2] as! Int64
+
+    return CloudBucket(
+      year: year,
+      month: month,
+      count: count
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      year,
+      month,
+      count,
+    ]
+  }
+  static func == (lhs: CloudBucket, rhs: CloudBucket) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.year, rhs.year) && NativePigeonInternal.deepEquals(lhs.month, rhs.month) && NativePigeonInternal.deepEquals(lhs.count, rhs.count)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("CloudBucket")
+    NativePigeonInternal.deepHash(value: year, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: month, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: count, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "CloudBucket(year: \(String(describing: year)), month: \(String(describing: month)), count: \(String(describing: count)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct CloudAssetPage: Hashable, CustomStringConvertible {
   var items: [CloudAsset]
@@ -1135,8 +1182,10 @@ private class NativePigeonCodecReader: FlutterStandardReader {
     case 144:
       return CloudAsset.fromList(self.readValue() as! [Any?])
     case 145:
-      return CloudAssetPage.fromList(self.readValue() as! [Any?])
+      return CloudBucket.fromList(self.readValue() as! [Any?])
     case 146:
+      return CloudAssetPage.fromList(self.readValue() as! [Any?])
+    case 147:
       return AlbumInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1194,11 +1243,14 @@ private class NativePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? CloudAsset {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? CloudAssetPage {
+    } else if let value = value as? CloudBucket {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? AlbumInfo {
+    } else if let value = value as? CloudAssetPage {
       super.writeByte(146)
+      super.writeValue(value.toList())
+    } else if let value = value as? AlbumInfo {
+      super.writeByte(147)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1544,6 +1596,10 @@ protocol CloudApi {
   func albumAssetIds(albumId: String) async throws -> [String]
   /// 相册内容的一页（cursor 为 null 时第一页）。相册不存在时抛出 not_found
   func albumAssets(albumId: String, cursor: String?) async throws -> CloudAssetPage
+  /// 图库（全部照片）每月的数量，新的月份在前
+  func libraryBuckets() async throws -> [CloudBucket]
+  /// 图库时间线的一页，新拍的在前（cursor 为 null 时第一页）
+  func libraryAssets(cursor: String?) async throws -> CloudAssetPage
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   func removeAssets(albumId: String, assetIds: [String]) async throws -> Int64
 }
@@ -1622,6 +1678,40 @@ class CloudApiSetup {
       }
     } else {
       albumAssetsChannel.setMessageHandler(nil)
+    }
+    /// 图库（全部照片）每月的数量，新的月份在前
+    let libraryBucketsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.libraryBuckets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      libraryBucketsChannel.setMessageHandler { _, reply in
+        Task { @MainActor in
+          do {
+            let result = try await api.libraryBuckets()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      libraryBucketsChannel.setMessageHandler(nil)
+    }
+    /// 图库时间线的一页，新拍的在前（cursor 为 null 时第一页）
+    let libraryAssetsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.libraryAssets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      libraryAssetsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let cursorArg: String? = nilOrValue(args[0])
+        Task { @MainActor in
+          do {
+            let result = try await api.libraryAssets(cursor: cursorArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      libraryAssetsChannel.setMessageHandler(nil)
     }
     /// 从相册移除（照片仍在服务端）。返回移除的数量
     let removeAssetsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.removeAssets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

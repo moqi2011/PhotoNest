@@ -177,6 +177,18 @@ extension LiveServerTests {
         #expect(Set(members).contains(photoAsset) && members.count == 2)
         #expect(try await connection.removeFromAlbum(album.id, assetIDs: [photoAsset]))
         #expect(try await connection.albumAssetIDs(album.id)?.count == 1)
+        // 图库：刚上传的在时间线中，每月数量合计与时间线一致
+        let buckets = try await connection.monthBuckets()
+        var timeline: [String] = []
+        var cursor: String?
+        repeat {
+            let page = try await connection.assets(cursor: cursor, pageSize: 500)
+            timeline += page.results.map(\.id)
+            cursor = page.nextCursor
+        } while cursor != nil
+        #expect(Set(members).isSubset(of: Set(timeline)))
+        #expect(buckets.map(\.count).reduce(0, +) == timeline.count)
+        #expect(buckets.map(\.date) == buckets.map(\.date).sorted(by: >))
         let page = try #require(try await connection.albumAssets(album.id, cursor: nil))
         #expect(page.results.map(\.id) == members.filter { $0 != photoAsset })
         #expect(try await connection.albumAssetIDs("00000000-0000-7000-8000-000000000000") == nil)

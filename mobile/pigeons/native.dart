@@ -337,6 +337,15 @@ class CloudAsset {
   String? localIdentifier;
 }
 
+/// 图库中一个月的照片数量
+class CloudBucket {
+  CloudBucket({required this.year, required this.month, required this.count});
+
+  int year;
+  int month;
+  int count;
+}
+
 class CloudAssetPage {
   CloudAssetPage({required this.items, this.nextCursor});
 
@@ -360,6 +369,14 @@ abstract class CloudApi {
   /// 相册内容的一页（cursor 为 null 时第一页）。相册不存在时抛出 not_found
   @async
   CloudAssetPage albumAssets(String albumId, String? cursor);
+
+  /// 图库（全部照片）每月的数量，新的月份在前
+  @async
+  List<CloudBucket> libraryBuckets();
+
+  /// 图库时间线的一页，新拍的在前（cursor 为 null 时第一页）
+  @async
+  CloudAssetPage libraryAssets(String? cursor);
 
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   @async

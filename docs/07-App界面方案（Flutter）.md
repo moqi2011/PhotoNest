@@ -69,7 +69,7 @@ flowchart LR
 | | `backUp(ids, albumId?) -> Int` | 备份选中的照片到云端相册（null 表示只进照片库）：排到最前面（`priority`），失败的立即重试，开始备份；已备份的直接加入相册。返回要上传的数量 |
 | | `cancel(ids, albumId?) -> Int` | 还没加入相册的“不加入相册”：不再加入这个相册，没有别的待加入相册时取消上传（albumId 为 null 时直接取消上传）；正在上传的让它传完 |
 | | `albumPending(albumId) -> [GridItem]` | 要加入这个相册、还没加入的本机照片（相册页最前面显示） |
-| `CloudApi` | `albums() -> [CloudAlbum]`、`createAlbum(title) -> CloudAlbum`、`albumAssetIds(albumId) -> [String]`、`albumAssets(albumId, cursor) -> CloudAssetPage`、`removeAssets(albumId, assetIds) -> Int` | 选择目标相册（自己的相册：id、标题、数量、封面签名 URL）；相册中全部照片的服务端 ID 用于显示勾选（含在 Web 端加入的）。走原生的 `ServerConnection`，与加入相册共用登录状态 |
+| `CloudApi` | `albums() -> [CloudAlbum]`、`createAlbum(title) -> CloudAlbum`、`albumAssetIds(albumId) -> [String]`、`albumAssets(albumId, cursor) -> CloudAssetPage`、`libraryBuckets() -> [CloudBucket]`、`libraryAssets(cursor) -> CloudAssetPage`、`removeAssets(albumId, assetIds) -> Int` | 选择目标相册（自己的相册：id、标题、数量、封面签名 URL）；相册中全部照片的服务端 ID 用于显示勾选（含在 Web 端加入的）。走原生的 `ServerConnection`，与加入相册共用登录状态 |
 | `LibraryApi` | `authorization() -> Authorization` | `notDetermined / denied / restricted / limited / authorized` |
 | | `requestAuthorization() -> Authorization` | |
 | | `presentLimitedPicker()` | "部分照片"时调整可见照片 |
@@ -113,7 +113,7 @@ flowchart LR
 | --- | --- | --- |
 | 版本 | Flutter 稳定版，版本号锁定在 Dockerfile、CI 与 `mobile/README.md` 三处，一起升级 | |
 | 状态管理 | Riverpod | 原生接口、接口客户端都以 Provider 注入，测试时替换为假实现 |
-| 路由 | go_router | 底部两个标签：相册、设置（2026-12 起围绕云端相册，不再分备份与云端两个标签） |
+| 路由 | go_router | 底部三个标签，与 iOS“照片”一致：图库（全部照片的时间线）、相册、设置（2026-12 起围绕云端相册，不再有“备份”标签） |
 | 接口客户端 | 从 `docs/api/openapi.yaml` 生成（OpenAPI Generator 的 dart-dio，Docker 镜像运行），生成结果提交，`scripts/gen-app-api.sh` 重新生成，测试检查一致 | 接口变更流程增加这一步 |
 | 网络 | dio | 拦截器加 Token、处理 401（第 3 节） |
 | 图片缓存 | 自己实现一层：内存 LRU + 磁盘缓存，**以 资产 id + 派生类型 为键**，不用 URL 当键 | 签名 URL 的 `e=`、`s=` 会变，以 URL 为键会反复下载 |
@@ -129,7 +129,8 @@ flowchart LR
 | 页面 | 内容 |
 | --- | --- |
 | 登录 | 内网地址、外网地址（可选）、用户名、密码 |
-| 相册（首页） | 云端相册的封面网格（封面照片在本机时用本机缩略图），右上角 ＋ 新建相册，下拉刷新。上方一行简短上传状态（有选中的照片或正在上传时显示，可停止 / 开始，点开是备份详情）与上一轮的错误提醒 |
+| 图库（首页） | 服务端全部照片的时间线，与 iOS“照片”一致：方形网格（每行至少 3 张），新拍的在最下面，打开时停在最下面；上方浮着最上面一行的月份与总数（渐变背景，点一下回到最早）。总数与月份来自 `/assets/buckets`（按月），内容用 `/assets` 游标按页顺序加载，未加载的灰色占位；本机有的照片用本机缩略图。有照片上传完成时刷新 |
+| 相册 | 云端相册的封面网格（封面照片在本机时用本机缩略图），右上角 ＋ 新建相册，下拉刷新。上方一行简短上传状态（有选中的照片或正在上传时显示，可停止 / 开始，点开是备份详情）与上一轮的错误提醒 |
 | 相册内容 | 大标题是相册名，右上角 ＋ 添加照片。最前面“正在加入 N 项”：要加入这个相册、还没加入的本机照片，右下角是状态（等待上传、上传中进度环、失败 !），点开可重试或“不加入相册”；后面是相册中的照片（服务端分页加载，本机有的用本机缩略图），点一张可“从相册移除”（照片仍在服务端）。传完一批自动刷新 |
 | 添加照片 | 从底部上拉的窗口（iOS sheet，可下拉关闭）：本机相册网格，勾选后点“添加”，在后台上传并加入相册（已在服务端的直接加入，不重复上传）。已在相册中的显示灰色的勾、不能再选；右下角是备份状态（实心云：已在服务端）。相册权限的请求与“部分照片”的提醒在这里 |
 | 备份详情 | 进度卡片（阶段、选中照片的进度、当前文件）、各状态数量（已备份、等待上传、失败、未备份）、正在上传的项目、开始 / 停止 |

@@ -231,6 +231,82 @@ class AlbumAssets extends AsyncNotifier<AlbumAssetsState> {
   }
 }
 
+/// 图库：服务端的全部照片，新拍的在前。总数与月份来自每月统计，内容按页顺序加载
+final libraryProvider = AsyncNotifierProvider<LibraryTimeline, LibraryState>(LibraryTimeline.new);
+
+class LibraryState {
+  const LibraryState(this.buckets, this.items, this.nextCursor, {this.loading = false});
+
+  /// 每月数量，新的月份在前
+  final List<CloudBucket> buckets;
+
+  /// 已加载的（新拍的在前）
+  final List<CloudAsset> items;
+  final String? nextCursor;
+  final bool loading;
+
+  int get total {
+    final counted = buckets.fold(0, (sum, b) => sum + b.count);
+    // 统计与列表之间有新照片加入时，以多的为准
+    return nextCursor == null ? items.length : (counted > items.length ? counted : items.length);
+  }
+
+  /// 第 index 张（新拍的在前）所在的月份
+  CloudBucket? bucketAt(int index) {
+    var start = 0;
+    for (final bucket in buckets) {
+      start += bucket.count;
+      if (index < start) return bucket;
+    }
+    return buckets.lastOrNull;
+  }
+}
+
+class LibraryTimeline extends AsyncNotifier<LibraryState> {
+  CloudApi get _cloud => ref.read(nativeProvider).cloud;
+
+  @override
+  Future<LibraryState> build() async {
+    final (buckets, page) = await (_cloud.libraryBuckets(), _cloud.libraryAssets(null)).wait;
+    return LibraryState(buckets, page.items, page.nextCursor);
+  }
+
+  /// 要显示第 index 张（新拍的在前）而还没加载到时，加载下一页
+  Future<void> ensureLoaded(int index) async {
+    final current = state.value;
+    if (current == null || current.loading || current.nextCursor == null || index < current.items.length) return;
+    state = AsyncData(LibraryState(current.buckets, current.items, current.nextCursor, loading: true));
+    try {
+      final page = await _cloud.libraryAssets(current.nextCursor);
+      final known = {for (final a in current.items) a.id};
+      state = AsyncData(
+        LibraryState(current.buckets, [
+          ...current.items,
+          ...page.items.where((a) => !known.contains(a.id)),
+        ], page.nextCursor),
+      );
+    } catch (_) {
+      state = AsyncData(LibraryState(current.buckets, current.items, current.nextCursor));
+    }
+  }
+
+  /// 有新照片上传完成：重新读取统计与第一页（已加载的后几页保留）
+  Future<void> refresh() async {
+    final current = state.value;
+    if (current == null) return;
+    final (buckets, page) = await (_cloud.libraryBuckets(), _cloud.libraryAssets(null)).wait;
+    final fresh = {for (final a in page.items) a.id};
+    final keepRest = current.nextCursor != null && current.items.length > page.items.length;
+    state = AsyncData(
+      LibraryState(
+        buckets,
+        keepRest ? [...page.items, ...current.items.where((a) => !fresh.contains(a.id))] : page.items,
+        keepRest ? current.nextCursor : page.nextCursor,
+      ),
+    );
+  }
+}
+
 /// 要加入相册、还没加入的本机照片（等待上传、上传中、失败）
 final albumPendingProvider = FutureProvider.autoDispose.family<List<GridItem>, String>((ref, albumId) {
   ref.watch(_gridRevisionProvider);
