@@ -80,6 +80,27 @@ struct BackupStoreGridTests {
         #expect(try store.unchecked(limit: 10).map(\.localIdentifier) == ["b", "a"])
     }
 
+    @Test("相册下取消勾选：不再加入这个相册；没有别的待加入相册时取消上传。从相册移除后不再算成员")
+    func albumMembership() throws {
+        let store = try store(["a", "b", "c"])
+        try store.queue(["a", "b"], albumID: "A", now: now)
+        try store.queue(["b"], albumID: "B", now: now)
+
+        #expect(try store.cancelAlbum("A", from: ["a", "b", "c"], now: now) == 2)
+        #expect(try store.item("a")?.queued == false)  // 只为 A 选的：取消上传
+        let b = try #require(try store.item("b"))
+        #expect((b.queued, b.albumIDs) == (true, "B"))  // 还要加入 B：继续上传
+
+        // 加入后记为成员；移除后不再是
+        try store.apply(.startCheck, to: "c", now: now)
+        try store.apply(.serverHas, to: "c", now: now) { $0.serverAssetID = "s-c" }
+        try store.queue(["c"], albumID: "A", now: now)
+        try store.clearAlbum("A", from: ["c"], now: now)
+        #expect(try store.item("c")?.joinedAlbumIDList == ["A"])
+        try store.leaveAlbum("A", from: ["c"], now: now)
+        #expect(try store.item("c")?.joinedAlbumIDs == "")
+    }
+
     @Test("旧版本（v1）的数据库升级后记录保留，失败的仍算选中")
     func migratesFromV1() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("v1-\(UUID().uuidString).sqlite")

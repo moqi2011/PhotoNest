@@ -632,6 +632,8 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
   var pauseOnLowPower: Bool
   var keepScreenOn: Bool
   var scope: BackupScopeData
+  /// 备份页当前的目标云端相册；"" 表示只备份到照片库，null 表示还没选
+  var currentAlbumId: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -642,6 +644,7 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
     let pauseOnLowPower = pigeonVar_list[3] as! Bool
     let keepScreenOn = pigeonVar_list[4] as! Bool
     let scope = pigeonVar_list[5] as! BackupScopeData
+    let currentAlbumId: String? = nilOrValue(pigeonVar_list[6])
 
     return BackupSettingsData(
       autoBackup: autoBackup,
@@ -649,7 +652,8 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
       chargingOnly: chargingOnly,
       pauseOnLowPower: pauseOnLowPower,
       keepScreenOn: keepScreenOn,
-      scope: scope
+      scope: scope,
+      currentAlbumId: currentAlbumId
     )
   }
   func toList() -> [Any?] {
@@ -660,13 +664,14 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
       pauseOnLowPower,
       keepScreenOn,
       scope,
+      currentAlbumId,
     ]
   }
   static func == (lhs: BackupSettingsData, rhs: BackupSettingsData) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.autoBackup, rhs.autoBackup) && NativePigeonInternal.deepEquals(lhs.wifiOnly, rhs.wifiOnly) && NativePigeonInternal.deepEquals(lhs.chargingOnly, rhs.chargingOnly) && NativePigeonInternal.deepEquals(lhs.pauseOnLowPower, rhs.pauseOnLowPower) && NativePigeonInternal.deepEquals(lhs.keepScreenOn, rhs.keepScreenOn) && NativePigeonInternal.deepEquals(lhs.scope, rhs.scope)
+    return NativePigeonInternal.deepEquals(lhs.autoBackup, rhs.autoBackup) && NativePigeonInternal.deepEquals(lhs.wifiOnly, rhs.wifiOnly) && NativePigeonInternal.deepEquals(lhs.chargingOnly, rhs.chargingOnly) && NativePigeonInternal.deepEquals(lhs.pauseOnLowPower, rhs.pauseOnLowPower) && NativePigeonInternal.deepEquals(lhs.keepScreenOn, rhs.keepScreenOn) && NativePigeonInternal.deepEquals(lhs.scope, rhs.scope) && NativePigeonInternal.deepEquals(lhs.currentAlbumId, rhs.currentAlbumId)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -677,10 +682,11 @@ struct BackupSettingsData: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: pauseOnLowPower, hasher: &hasher)
     NativePigeonInternal.deepHash(value: keepScreenOn, hasher: &hasher)
     NativePigeonInternal.deepHash(value: scope, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: currentAlbumId, hasher: &hasher)
   }
 
   public var description: String {
-    return "BackupSettingsData(autoBackup: \(String(describing: autoBackup)), wifiOnly: \(String(describing: wifiOnly)), chargingOnly: \(String(describing: chargingOnly)), pauseOnLowPower: \(String(describing: pauseOnLowPower)), keepScreenOn: \(String(describing: keepScreenOn)), scope: \(String(describing: scope)))"
+    return "BackupSettingsData(autoBackup: \(String(describing: autoBackup)), wifiOnly: \(String(describing: wifiOnly)), chargingOnly: \(String(describing: chargingOnly)), pauseOnLowPower: \(String(describing: pauseOnLowPower)), keepScreenOn: \(String(describing: keepScreenOn)), scope: \(String(describing: scope)), currentAlbumId: \(String(describing: currentAlbumId)))"
   }
 }
 
@@ -752,6 +758,12 @@ struct GridItem: Hashable, CustomStringConvertible {
   var state: ItemBackupState
   /// 失败原因
   var error: String? = nil
+  /// 服务端已有时的 Asset ID（与相册内容比对）
+  var serverAssetId: String? = nil
+  /// 备份完成后要加入的相册
+  var pendingAlbumIds: [String]
+  /// 本机加入过的相册（在 Web 端加入的要查服务端）
+  var joinedAlbumIds: [String]
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -762,6 +774,9 @@ struct GridItem: Hashable, CustomStringConvertible {
     let isLive = pigeonVar_list[3] as! Bool
     let state = pigeonVar_list[4] as! ItemBackupState
     let error: String? = nilOrValue(pigeonVar_list[5])
+    let serverAssetId: String? = nilOrValue(pigeonVar_list[6])
+    let pendingAlbumIds = pigeonVar_list[7] as! [String]
+    let joinedAlbumIds = pigeonVar_list[8] as! [String]
 
     return GridItem(
       id: id,
@@ -769,7 +784,10 @@ struct GridItem: Hashable, CustomStringConvertible {
       createdAtMs: createdAtMs,
       isLive: isLive,
       state: state,
-      error: error
+      error: error,
+      serverAssetId: serverAssetId,
+      pendingAlbumIds: pendingAlbumIds,
+      joinedAlbumIds: joinedAlbumIds
     )
   }
   func toList() -> [Any?] {
@@ -780,13 +798,16 @@ struct GridItem: Hashable, CustomStringConvertible {
       isLive,
       state,
       error,
+      serverAssetId,
+      pendingAlbumIds,
+      joinedAlbumIds,
     ]
   }
   static func == (lhs: GridItem, rhs: GridItem) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.mediaType, rhs.mediaType) && NativePigeonInternal.deepEquals(lhs.createdAtMs, rhs.createdAtMs) && NativePigeonInternal.deepEquals(lhs.isLive, rhs.isLive) && NativePigeonInternal.deepEquals(lhs.state, rhs.state) && NativePigeonInternal.deepEquals(lhs.error, rhs.error)
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.mediaType, rhs.mediaType) && NativePigeonInternal.deepEquals(lhs.createdAtMs, rhs.createdAtMs) && NativePigeonInternal.deepEquals(lhs.isLive, rhs.isLive) && NativePigeonInternal.deepEquals(lhs.state, rhs.state) && NativePigeonInternal.deepEquals(lhs.error, rhs.error) && NativePigeonInternal.deepEquals(lhs.serverAssetId, rhs.serverAssetId) && NativePigeonInternal.deepEquals(lhs.pendingAlbumIds, rhs.pendingAlbumIds) && NativePigeonInternal.deepEquals(lhs.joinedAlbumIds, rhs.joinedAlbumIds)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -797,10 +818,13 @@ struct GridItem: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: isLive, hasher: &hasher)
     NativePigeonInternal.deepHash(value: state, hasher: &hasher)
     NativePigeonInternal.deepHash(value: error, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: serverAssetId, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: pendingAlbumIds, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: joinedAlbumIds, hasher: &hasher)
   }
 
   public var description: String {
-    return "GridItem(id: \(String(describing: id)), mediaType: \(String(describing: mediaType)), createdAtMs: \(String(describing: createdAtMs)), isLive: \(String(describing: isLive)), state: \(String(describing: state)), error: \(String(describing: error)))"
+    return "GridItem(id: \(String(describing: id)), mediaType: \(String(describing: mediaType)), createdAtMs: \(String(describing: createdAtMs)), isLive: \(String(describing: isLive)), state: \(String(describing: state)), error: \(String(describing: error)), serverAssetId: \(String(describing: serverAssetId)), pendingAlbumIds: \(String(describing: pendingAlbumIds)), joinedAlbumIds: \(String(describing: joinedAlbumIds)))"
   }
 }
 
@@ -1180,8 +1204,11 @@ protocol BackupApi {
   /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；
   /// 已备份的直接加入相册。返回要上传的数量（已备份的不算）
   func backUp(ids: [String], albumId: String?) async throws -> Int64
-  /// 取消备份：还没开始上传的不再上传、不再加入相册；正在上传的让它传完。返回取消的数量
-  func cancel(ids: [String]) async throws -> Int64
+  /// 取消勾选（还没加入相册的）：albumId 为 null 时取消备份（还没开始上传的不再上传，正在上传的让它传完）；
+  /// 否则不再加入这个相册，没有别的待加入相册时取消备份。返回改动的数量
+  func cancel(ids: [String], albumId: String?) async throws -> Int64
+  /// 从相册移除已加入的照片（照片仍在服务端的照片库中）。返回移除的数量
+  func removeFromAlbum(ids: [String], albumId: String) async throws -> Int64
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1347,15 +1374,17 @@ class BackupApiSetup {
     } else {
       backUpChannel.setMessageHandler(nil)
     }
-    /// 取消备份：还没开始上传的不再上传、不再加入相册；正在上传的让它传完。返回取消的数量
+    /// 取消勾选（还没加入相册的）：albumId 为 null 时取消备份（还没开始上传的不再上传，正在上传的让它传完）；
+    /// 否则不再加入这个相册，没有别的待加入相册时取消备份。返回改动的数量
     let cancelChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.cancel\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       cancelChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let idsArg = args[0] as! [String]
+        let albumIdArg: String? = nilOrValue(args[1])
         Task { @MainActor in
           do {
-            let result = try await api.cancel(ids: idsArg)
+            let result = try await api.cancel(ids: idsArg, albumId: albumIdArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1365,6 +1394,25 @@ class BackupApiSetup {
     } else {
       cancelChannel.setMessageHandler(nil)
     }
+    /// 从相册移除已加入的照片（照片仍在服务端的照片库中）。返回移除的数量
+    let removeFromAlbumChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.removeFromAlbum\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      removeFromAlbumChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let idsArg = args[0] as! [String]
+        let albumIdArg = args[1] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.removeFromAlbum(ids: idsArg, albumId: albumIdArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      removeFromAlbumChannel.setMessageHandler(nil)
+    }
   }
 }
 /// 云端相册：备份时选择目标相册
@@ -1373,6 +1421,8 @@ class BackupApiSetup {
 protocol CloudApi {
   func albums() async throws -> [CloudAlbum]
   func createAlbum(title: String) async throws -> CloudAlbum
+  /// 相册中全部照片的服务端 ID（勾选状态，含在 Web 端加入的）。相册不存在时抛出 not_found
+  func albumAssetIds(albumId: String) async throws -> [String]
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1412,6 +1462,24 @@ class CloudApiSetup {
       }
     } else {
       createAlbumChannel.setMessageHandler(nil)
+    }
+    /// 相册中全部照片的服务端 ID（勾选状态，含在 Web 端加入的）。相册不存在时抛出 not_found
+    let albumAssetIdsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.albumAssetIds\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      albumAssetIdsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let albumIdArg = args[0] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.albumAssetIds(albumId: albumIdArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      albumAssetIdsChannel.setMessageHandler(nil)
     }
   }
 }

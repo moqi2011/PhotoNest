@@ -9,19 +9,19 @@ import '../state.dart';
 /// 选择的目标：album 为 null 表示只备份到照片库
 typedef AlbumChoice = ({CloudAlbum? album});
 
-/// 选择备份到哪个云端相册（从底部弹出的整页）。返回 null 表示取消。
-Future<AlbumChoice?> pickAlbum(BuildContext context, {required int count}) {
+/// 选择备份页的目标云端相册（从底部弹出的整页）。返回 null 表示取消。
+Future<AlbumChoice?> pickAlbum(BuildContext context, {String? current}) {
   return Navigator.of(
     context,
     rootNavigator: true,
-  ).push(CupertinoPageRoute<AlbumChoice>(fullscreenDialog: true, builder: (_) => AlbumPickerPage(count: count)));
+  ).push(CupertinoPageRoute<AlbumChoice>(fullscreenDialog: true, builder: (_) => AlbumPickerPage(current: current)));
 }
 
 class AlbumPickerPage extends ConsumerWidget {
-  const AlbumPickerPage({super.key, required this.count});
+  const AlbumPickerPage({super.key, this.current});
 
-  /// 选中的照片数量（显示在标题）
-  final int count;
+  /// 当前选中的（显示勾）："" 是照片库
+  final String? current;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -29,7 +29,7 @@ class AlbumPickerPage extends ConsumerWidget {
     return CupertinoPageScaffold(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       navigationBar: CupertinoNavigationBar(
-        middle: Text('备份 $count 项到'),
+        middle: const Text('备份到'),
         leading: CupertinoButton(
           padding: EdgeInsets.zero,
           onPressed: () => Navigator.pop(context),
@@ -48,8 +48,9 @@ class AlbumPickerPage extends ConsumerWidget {
                 ),
                 CupertinoListTile(
                   leading: Icon(CupertinoIcons.photo_on_rectangle, color: context.secondaryLabel),
-                  title: const Text('不加入相册'),
-                  subtitle: const Text('只备份到照片库'),
+                  title: const Text('照片库'),
+                  subtitle: const Text('只备份，不加入相册'),
+                  trailing: current == '' ? Icon(CupertinoIcons.checkmark, color: context.tint) : null,
                   onTap: () => Navigator.pop<AlbumChoice>(context, (album: null)),
                 ),
               ],
@@ -77,6 +78,7 @@ class AlbumPickerPage extends ConsumerWidget {
                           leading: Icon(CupertinoIcons.rectangle_stack, color: context.tint),
                           title: Text(album.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                           additionalInfo: Text('${album.assetCount}'),
+                          trailing: current == album.id ? Icon(CupertinoIcons.checkmark, color: context.tint) : null,
                           onTap: () => Navigator.pop<AlbumChoice>(context, (album: album)),
                         ),
                     ],

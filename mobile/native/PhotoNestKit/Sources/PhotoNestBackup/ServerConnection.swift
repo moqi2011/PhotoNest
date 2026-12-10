@@ -255,6 +255,40 @@ public actor ServerConnection {
         return true
     }
 
+    /// 相册中全部照片的服务端 ID；相册不存在时返回 nil
+    public func albumAssetIDs(_ albumID: String) async throws -> [String]? {
+        var ids: [String] = []
+        var cursor: String?
+        repeat {
+            let output = try await authorized.albumsAssetsRetrieve(
+                path: .init(id: albumID), query: .init(cursor: cursor, pageSize: 500))
+            switch output {
+            case .ok(let ok):
+                let page = try ok.body.json
+                ids += page.results.map(\.id)
+                cursor = page.nextCursor
+            case .undocumented(statusCode: 404, _): return nil
+            default: throw unexpected("读取相册内容", output)
+            }
+        } while cursor != nil
+        return ids
+    }
+
+    /// 从相册移除（照片本身保留）；相册不存在时返回 false
+    public func removeFromAlbum(_ albumID: String, assetIDs: [String]) async throws -> Bool {
+        for start in stride(from: 0, to: assetIDs.count, by: 1000) {
+            let batch = Array(assetIDs[start..<min(start + 1000, assetIDs.count)])
+            let output = try await authorized.albumsAssetsRemoveCreate(
+                path: .init(id: albumID), body: .json(.init(assetIds: batch)))
+            switch output {
+            case .ok: continue
+            case .undocumented(statusCode: 404, _): return false
+            default: throw unexpected("从相册移除", output)
+            }
+        }
+        return true
+    }
+
     public func upload(id: String) async throws -> Components.Schemas.UploadSession {
         let output = try await authorized.uploadsRetrieve(path: .init(id: id))
         guard case .ok(let ok) = output else { throw unexpected("查询上传会话", output) }

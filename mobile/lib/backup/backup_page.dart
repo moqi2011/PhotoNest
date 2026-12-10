@@ -12,100 +12,48 @@ import 'details_page.dart';
 import 'format.dart';
 import 'notices.dart';
 
-/// 备份页：本机相册（备份范围内的照片与视频）的网格，每项显示备份状态。上方一行简短状态，点开是详情。
-/// 已在服务器上的显示 ✓；点“选择”多选后“备份到…”某个云端相册，照片在后台上传。
-class BackupPage extends ConsumerStatefulWidget {
+/// 备份页：先在上方选一个云端相册（或照片库），网格中每张照片的勾表示它在不在这个相册。
+/// 点一下勾上：在后台上传并加入相册（已在服务端的直接加入）；再点一下取消：已加入的从相册移除，还没传的取消。
+/// 右下角是备份状态，长按一张看详情。上方一行简短状态，点开是备份详情。
+class BackupPage extends ConsumerWidget {
   const BackupPage({super.key});
 
   @override
-  ConsumerState<BackupPage> createState() => _BackupPageState();
-}
-
-class _BackupPageState extends ConsumerState<BackupPage> {
-  /// null 表示不在选择模式
-  Set<String>? _selected;
-
-  /// 选中项的状态（决定工具栏显示“不备份”还是“恢复备份”）
-  final _selectedStates = <String, ItemBackupState>{};
-
-  void _toggle(GridItem item) {
-    setState(() {
-      final selected = _selected!;
-      if (selected.remove(item.id)) {
-        _selectedStates.remove(item.id);
-      } else {
-        selected.add(item.id);
-        _selectedStates[item.id] = item.state;
-      }
-    });
-  }
-
-  void _setSelecting(bool selecting) {
-    setState(() {
-      _selected = selecting ? <String>{} : null;
-      _selectedStates.clear();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(snapshotProvider);
     final authorization = ref.watch(authorizationProvider).value;
     final first = ref.watch(gridPageProvider(0));
     final total = first.value?.total ?? 0;
-    final selected = _selected;
+    final album = ref.watch(settingsProvider.select((s) => s.value?.currentAlbumId));
     return CupertinoPageScaffold(
-      child: Stack(
-        children: [
-          CustomScrollView(
-            slivers: [
-              CupertinoSliverNavigationBar(
-                largeTitle: const Text('备份'),
-                trailing: total == 0
-                    ? null
-                    : CupertinoButton(
-                        padding: EdgeInsets.zero,
-                        onPressed: () => _setSelecting(selected == null),
-                        child: Text(selected == null ? '选择' : '取消'),
-                      ),
+      child: CustomScrollView(
+        slivers: [
+          const CupertinoSliverNavigationBar(largeTitle: Text('备份')),
+          if (snapshot.value case final s?)
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  ...backupNotices(context, ref, s, authorization),
+                  _AlbumBar(album: album),
+                  _StatusLine(snapshot: s),
+                ],
               ),
-              if (snapshot.value case final s?)
-                SliverToBoxAdapter(
-                  child: Column(
-                    children: [
-                      ...backupNotices(context, ref, s, authorization),
-                      _StatusLine(snapshot: s),
-                    ],
-                  ),
+            ),
+          if (first.hasValue && total == 0)
+            SliverFillRemaining(hasScrollBody: false, child: _emptyState(snapshot.value, authorization))
+          else
+            SliverPadding(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              sliver: SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 100,
+                  mainAxisSpacing: 2,
+                  crossAxisSpacing: 2,
                 ),
-              if (first.hasValue && total == 0)
-                SliverFillRemaining(hasScrollBody: false, child: _emptyState(snapshot.value, authorization))
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.only(top: 4),
-                  sliver: SliverGrid.builder(
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 100,
-                      mainAxisSpacing: 2,
-                      crossAxisSpacing: 2,
-                    ),
-                    itemCount: total,
-                    itemBuilder: (context, index) => _GridCell(
-                      index: index,
-                      selected: selected,
-                      onTap: (item) => selected == null ? _showItem(item) : _toggle(item),
-                      onLongPress: (item) {
-                        if (_selected == null) _setSelecting(true);
-                        if (!_selected!.contains(item.id)) _toggle(item);
-                      },
-                    ),
-                  ),
-                ),
-              // 给底部工具栏留出位置
-              SliverToBoxAdapter(child: SizedBox(height: selected == null ? 8 : 64)),
-            ],
-          ),
-          if (selected != null) Positioned(left: 0, right: 0, bottom: 0, child: _toolbar(context, selected)),
+                itemCount: total,
+                itemBuilder: (context, index) => _GridCell(index: index, album: album),
+              ),
+            ),
         ],
       ),
     );
@@ -124,107 +72,91 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     return const EmptyState(
       icon: CupertinoIcons.photo_on_rectangle,
       title: '还没有扫描相册',
-      message: '开始备份后，这里显示备份范围内的照片与视频。',
+      message: '点上方的“开始”扫描相册，这里显示本机的照片与视频。',
     );
   }
+}
 
-  Widget _toolbar(BuildContext context, Set<String> selected) {
-    final enabled = selected.isNotEmpty;
-    final cancellable = _selectedStates.values.any(_isCancellable);
-    return Container(
-      decoration: BoxDecoration(
-        color: CupertinoTheme.of(context).barBackgroundColor,
-        border: Border(top: BorderSide(color: context.resolve(CupertinoColors.separator), width: 0)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 50,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              CupertinoButton(onPressed: cancellable ? () => _cancel(selected) : null, child: const Text('取消备份')),
-              Text(
-                enabled ? '已选择 ${selected.length} 项' : '选择项目',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.label),
+/// 选择目标相册并保存到设置；返回选中的 ID（"" 是照片库），取消时 null
+Future<String?> chooseAlbum(BuildContext context, WidgetRef ref) async {
+  final current = ref.read(settingsProvider).value?.currentAlbumId;
+  final choice = await pickAlbum(context, current: current);
+  if (choice == null) return null;
+  final id = choice.album?.id ?? '';
+  await ref.read(settingsProvider.notifier).change((s) => s.currentAlbumId = id);
+  return id;
+}
+
+/// 当前的目标相册，点开切换
+class _AlbumBar extends ConsumerWidget {
+  const _AlbumBar({required this.album});
+
+  /// null：还没选；""：照片库
+  final String? album;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final albums = ref.watch(cloudAlbumsProvider).value;
+    final CloudAlbum? info = albums?.where((a) => a.id == album).firstOrNull;
+    final String title;
+    final String? detail;
+    switch (album) {
+      case null:
+        (title, detail) = ('选择要备份到的相册', null);
+      case '':
+        (title, detail) = ('照片库', '只备份，不加入相册');
+      default:
+        if (albums != null && info == null) {
+          (title, detail) = ('相册已不存在', '请重新选择');
+        } else {
+          (title, detail) = (info?.title ?? '…', info == null ? null : '${info.assetCount} 项');
+        }
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => chooseAlbum(context, ref),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+        padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+        decoration: BoxDecoration(color: context.groupedCard, borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          children: [
+            Icon(
+              album == '' ? CupertinoIcons.photo_on_rectangle : CupertinoIcons.rectangle_stack,
+              color: context.tint,
+              size: 22,
+            ),
+            const SizedBox(width: 10),
+            Text('备份到', style: TextStyle(fontSize: 15, color: context.secondaryLabel)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: album == null ? context.tint : context.label,
+                      ),
+                    ),
+                    if (detail != null)
+                      TextSpan(
+                        text: '  $detail',
+                        style: TextStyle(fontSize: 13, color: context.secondaryLabel),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15),
               ),
-              CupertinoButton(
-                onPressed: enabled ? () => _backUp(selected) : null,
-                child: const Text('备份到…', style: TextStyle(fontWeight: FontWeight.w600)),
-              ),
-            ],
-          ),
+            ),
+            Icon(CupertinoIcons.chevron_down, size: 14, color: context.tertiaryLabel),
+          ],
         ),
       ),
     );
-  }
-
-  static bool _isCancellable(ItemBackupState state) =>
-      state == ItemBackupState.queued || state == ItemBackupState.failed;
-
-  /// 选目标相册，交给原生：没备份的在后台上传，已备份的直接加入相册
-  Future<void> _backUp(Set<String> ids) async {
-    final choice = await pickAlbum(context, count: ids.length);
-    if (choice == null || !mounted) return;
-    final album = choice.album;
-    final count = await ref.read(nativeProvider).backup.backUp(ids.toList(), album?.id);
-    if (!mounted) return;
-    _setSelecting(false);
-    ref.invalidate(cloudAlbumsProvider);
-    final target = album == null ? '' : '到“${album.title}”';
-    final text = switch ((count, album)) {
-      (0, null) => '选中的照片都已备份',
-      (0, _) => '已加入“${album!.title}”',
-      _ => '$count 项将在后台上传$target',
-    };
-    showToast(context, text, icon: CupertinoIcons.arrow_up_circle);
-  }
-
-  Future<void> _cancel(Set<String> ids) async {
-    final count = await ref.read(nativeProvider).backup.cancel(ids.toList());
-    if (!mounted) return;
-    _setSelecting(false);
-    showToast(context, '已取消 $count 项的备份', icon: CupertinoIcons.xmark);
-  }
-
-  /// 点一项：显示它的状态与失败原因，可以单独备份到相册或取消
-  Future<void> _showItem(GridItem item) async {
-    final lines = [
-      itemStateText(item.state),
-      if (item.error != null) item.error!,
-      if (item.createdAtMs != null) '拍摄于 ${formatTime(item.createdAtMs!)}',
-    ];
-    final done = item.state == ItemBackupState.done;
-    final choice = await showCupertinoModalPopup<String>(
-      context: context,
-      builder: (context) => CupertinoActionSheet(
-        message: Text(lines.join('\n')),
-        actions: [
-          if (item.state != ItemBackupState.skipped && item.state != ItemBackupState.inFlight)
-            CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(context, 'backup'),
-              child: Text(switch (item.state) {
-                ItemBackupState.failed => '重试并备份到…',
-                _ when done => '加入相册…',
-                _ => '备份到…',
-              }),
-            ),
-          if (_isCancellable(item.state))
-            CupertinoActionSheetAction(
-              isDestructiveAction: true,
-              onPressed: () => Navigator.pop(context, 'cancel'),
-              child: const Text('取消备份'),
-            ),
-        ],
-        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-      ),
-    );
-    switch (choice) {
-      case 'backup':
-        await _backUp({item.id});
-      case 'cancel':
-        await _cancel({item.id});
-    }
   }
 }
 
@@ -312,14 +244,12 @@ class _SmallButton extends StatelessWidget {
   );
 }
 
-/// 网格的一格：缩略图、备份状态角标；选择模式下显示勾选
+/// 网格的一格：缩略图、右上角是否在当前相册的勾、右下角备份状态。点一下勾选 / 取消，长按看详情
 class _GridCell extends ConsumerWidget {
-  const _GridCell({required this.index, required this.selected, required this.onTap, required this.onLongPress});
+  const _GridCell({required this.index, required this.album});
 
   final int index;
-  final Set<String>? selected;
-  final void Function(GridItem) onTap;
-  final void Function(GridItem) onLongPress;
+  final String? album;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -329,23 +259,84 @@ class _GridCell extends ConsumerWidget {
     final placeholder = ColoredBox(color: context.resolve(CupertinoColors.systemGrey5));
     if (item == null) return placeholder;
     final bytes = ref.watch(thumbnailProvider(item.id)).value;
-    final isSelected = selected?.contains(item.id) ?? false;
+    final album = this.album;
+    final members = album == null || album.isEmpty
+        ? const <String>{}
+        : ref.watch(albumMembersProvider(album)).value ?? const <String>{};
+    final checked = album != null && isChecked(item, album, members);
     return GestureDetector(
-      onTap: () => onTap(item),
-      onLongPress: () => onLongPress(item),
+      onTap: () => _toggle(context, ref, item),
+      onLongPress: () => _showItem(context, ref, item),
       child: Stack(
         key: ValueKey(item.id),
         fit: StackFit.expand,
         children: [
           if (bytes == null) placeholder else _Thumbnail(bytes),
+          if (checked) const ColoredBox(color: Color(0x33FFFFFF)),
           if (item.mediaType == 'video')
             const Positioned(left: 5, bottom: 4, child: _Shadowed(CupertinoIcons.videocam_fill, size: 16)),
           Positioned(right: 4, bottom: 4, child: _StateBadge(item)),
-          if (isSelected) const ColoredBox(color: Color(0x40FFFFFF)),
-          if (selected != null) Positioned(right: 5, top: 5, child: _SelectionMark(selected: isSelected)),
+          if (album != null) Positioned(right: 5, top: 5, child: _SelectionMark(selected: checked)),
         ],
       ),
     );
+  }
+
+  /// 勾上：备份并加入相册；取消：还没加入的不再加入（没传的取消上传），已加入的从相册移除
+  Future<void> _toggle(BuildContext context, WidgetRef ref, GridItem item) async {
+    final native = ref.read(nativeProvider);
+    final album = this.album ?? await chooseAlbum(context, ref);
+    if (album == null || !context.mounted) return;
+    if (item.state == ItemBackupState.skipped) {
+      showToast(context, '服务器上已彻底删除，不再备份', icon: CupertinoIcons.slash_circle);
+      return;
+    }
+    final members = album.isEmpty ? const <String>{} : await ref.read(albumMembersProvider(album).future);
+    final membersNotifier = album.isEmpty ? null : ref.read(albumMembersProvider(album).notifier);
+    if (!isChecked(item, album, members)) {
+      await native.backup.backUp([item.id], album.isEmpty ? null : album);
+      if (item.serverAssetId != null) membersNotifier?.add([item.serverAssetId!]);
+    } else if (album.isEmpty) {
+      if (item.state == ItemBackupState.done || item.state == ItemBackupState.inFlight) {
+        if (context.mounted) {
+          showToast(context, item.state == ItemBackupState.done ? '已在服务器上' : '正在上传', icon: CupertinoIcons.cloud);
+        }
+        return;
+      }
+      await native.backup.cancel([item.id], null);
+    } else if (item.pendingAlbumIds.contains(album)) {
+      await native.backup.cancel([item.id], album);
+    } else {
+      await native.backup.removeFromAlbum([item.id], album);
+      if (item.serverAssetId != null) membersNotifier?.remove([item.serverAssetId!]);
+    }
+    // 待加入 / 已加入的相册变了而各状态数量不一定变，主动刷新
+    ref.invalidate(gridPageProvider);
+    ref.invalidate(cloudAlbumsProvider);
+  }
+
+  /// 长按：状态、失败原因、拍摄时间；失败的可以立即重试
+  Future<void> _showItem(BuildContext context, WidgetRef ref, GridItem item) async {
+    final lines = [
+      itemStateText(item.state),
+      if (item.error != null) item.error!,
+      if (item.createdAtMs != null) '拍摄于 ${formatTime(item.createdAtMs!)}',
+    ];
+    final retry = await showCupertinoModalPopup<bool>(
+      context: context,
+      builder: (context) => CupertinoActionSheet(
+        message: Text(lines.join('\n')),
+        actions: [
+          if (item.state == ItemBackupState.failed)
+            CupertinoActionSheetAction(onPressed: () => Navigator.pop(context, true), child: const Text('立即重试')),
+        ],
+        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('好')),
+      ),
+    );
+    if (retry == true) {
+      await ref.read(nativeProvider).backup.backUp([item.id], null);
+      ref.invalidate(gridPageProvider);
+    }
   }
 }
 
@@ -358,7 +349,7 @@ class _Thumbnail extends StatelessWidget {
   Widget build(BuildContext context) => Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
 }
 
-/// 备份状态角标：已备份 ✓、等待上传 云、上传中 进度环、失败 !、服务端已删除 ⊘；没选的没有角标
+/// 备份状态角标：已在服务端 实心云、等待上传 上传云、上传中 进度环、失败 !、服务端已删除 ⊘；没备份的没有角标
 class _StateBadge extends ConsumerWidget {
   const _StateBadge(this.item);
 
@@ -368,7 +359,7 @@ class _StateBadge extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     switch (item.state) {
       case ItemBackupState.done:
-        return const _Shadowed(CupertinoIcons.checkmark_alt_circle_fill, size: 17);
+        return const _Shadowed(CupertinoIcons.cloud_fill, size: 15);
       case ItemBackupState.notSelected:
         return const SizedBox.shrink();
       case ItemBackupState.queued:

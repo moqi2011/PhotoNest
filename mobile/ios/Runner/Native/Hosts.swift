@@ -113,8 +113,16 @@ final class BackupHost: BackupApi {
         Int64(await controller.backUp(ids, albumID: albumId))
     }
 
-    func cancel(ids: [String]) async throws -> Int64 {
-        Int64(await controller.cancel(ids))
+    func cancel(ids: [String], albumId: String?) async throws -> Int64 {
+        Int64(await controller.cancel(ids, albumID: albumId))
+    }
+
+    func removeFromAlbum(ids: [String], albumId: String) async throws -> Int64 {
+        do {
+            return Int64(try await controller.removeFromAlbum(ids, albumID: albumId))
+        } catch {
+            throw nativeError(error)
+        }
     }
 }
 
@@ -133,6 +141,17 @@ final class CloudHost: CloudApi {
         } catch {
             throw nativeError(error)
         }
+    }
+
+    func albumAssetIds(albumId: String) async throws -> [String] {
+        let ids: [String]?
+        do {
+            ids = try await connection().albumAssetIDs(albumId)
+        } catch {
+            throw nativeError(error)
+        }
+        guard let ids else { throw NativeError(code: "not_found", message: "相册已不存在", details: nil) }
+        return ids
     }
 
     private func connection() async throws -> ServerConnection {
@@ -165,7 +184,8 @@ extension GridItem {
             id: item.localIdentifier, mediaType: item.mediaType,
             createdAtMs: item.createdAt.map { Int64($0.timeIntervalSince1970 * 1000) },
             isLive: item.mediaType == "live_photo" || item.subtypeList.contains("live"), state: state,
-            error: item.state == .failed ? item.lastError : nil)
+            error: item.state == .failed ? item.lastError : nil, serverAssetId: item.serverAssetID,
+            pendingAlbumIds: item.albumIDList, joinedAlbumIds: item.joinedAlbumIDList)
     }
 }
 

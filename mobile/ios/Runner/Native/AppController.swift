@@ -196,12 +196,31 @@ final class AppController {
         return count
     }
 
-    /// 取消备份：还没开始上传的不再上传。正在上传的让它传完
-    func cancel(_ ids: [String]) async -> Int {
-        let count = (try? services.store.unqueue(ids, now: Date())) ?? 0
-        await services.log.write("取消备份 \(count) 项")
+    /// 取消勾选：albumID 为 nil 时取消备份；否则不再加入这个相册（没有别的待加入相册时取消备份）。正在上传的让它传完
+    func cancel(_ ids: [String], albumID: String?) async -> Int {
+        let store = services.store
+        let count: Int
+        if let albumID {
+            count = (try? store.cancelAlbum(albumID, from: ids, now: Date())) ?? 0
+        } else {
+            count = (try? store.unqueue(ids, now: Date())) ?? 0
+        }
+        await services.log.write("取消勾选 \(count) 项")
         await publish()
         return count
+    }
+
+    /// 从相册移除已加入的照片（照片仍在服务端）
+    func removeFromAlbum(_ ids: [String], albumID: String) async throws -> Int {
+        guard let connection = await services.connections.current() else { throw ConnectionError.notLoggedIn }
+        let store = services.store
+        let items = ids.compactMap { try? store.item($0) }
+        let assetIDs = items.compactMap(\.serverAssetID)
+        if !assetIDs.isEmpty { _ = try await connection.removeFromAlbum(albumID, assetIDs: assetIDs) }
+        try store.leaveAlbum(albumID, from: items.map(\.localIdentifier), now: Date())
+        await services.log.write("从相册移除 \(assetIDs.count) 项")
+        await publish()
+        return assetIDs.count
     }
 
     /// 清空本地备份记录，下次备份时重新与服务端核对
@@ -295,7 +314,8 @@ extension BackupSettings {
     var native: BackupSettingsData {
         BackupSettingsData(
             autoBackup: autoBackup, wifiOnly: wifiOnly, chargingOnly: chargingOnly, pauseOnLowPower: pauseOnLowPower,
-            keepScreenOn: keepScreenOn, scope: BackupScopeData(allPhotos: scope.allPhotos, albumIds: scope.albumIDs))
+            keepScreenOn: keepScreenOn, scope: BackupScopeData(allPhotos: scope.allPhotos, albumIds: scope.albumIDs),
+            currentAlbumId: currentAlbumID)
     }
 
     init(_ data: BackupSettingsData) {
@@ -306,6 +326,7 @@ extension BackupSettings {
         pauseOnLowPower = data.pauseOnLowPower
         keepScreenOn = data.keepScreenOn
         scope = BackupScope(allPhotos: data.scope.allPhotos, albumIDs: data.scope.albumIds)
+        currentAlbumID = data.currentAlbumId
     }
 }
 

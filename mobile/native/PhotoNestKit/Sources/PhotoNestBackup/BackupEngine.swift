@@ -237,12 +237,13 @@ public actor BackupEngine {
 
     private func syncAlbums(_ server: any BackupServer) async throws {
         for (album, items) in try store.pendingAlbumAdditions() {
-            if try await server.addToAlbum(album, assetIDs: items.map(\.assetID)) {
+            let added = try await server.addToAlbum(album, assetIDs: items.map(\.assetID))
+            if added {
                 await log.write("\(items.count) 项加入相册")
             } else {
                 await log.write("加入相册失败：相册或照片已不存在（\(items.count) 项）")
             }
-            try store.clearAlbum(album, from: items.map(\.localIdentifier), now: clock())
+            try store.clearAlbum(album, from: items.map(\.localIdentifier), joined: added, now: clock())
         }
     }
 

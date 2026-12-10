@@ -172,6 +172,12 @@ extension LiveServerTests {
         #expect(try store.pendingAlbumAdditions().isEmpty)
         let albums = try await connection.albums()
         #expect(albums.first { $0.id == album.id }?.assetCount == 2)
+        let members = try #require(try await connection.albumAssetIDs(album.id))
+        let photoAsset = try #require(try store.item("photo-\(library.run)")?.serverAssetID)
+        #expect(Set(members).contains(photoAsset) && members.count == 2)
+        #expect(try await connection.removeFromAlbum(album.id, assetIDs: [photoAsset]))
+        #expect(try await connection.albumAssetIDs(album.id)?.count == 1)
+        #expect(try await connection.albumAssetIDs("00000000-0000-7000-8000-000000000000") == nil)
         // 相册不存在时返回 false（404），不抛错
         #expect(try await connection.addToAlbum("00000000-0000-7000-8000-000000000000", assetIDs: [
             try #require(try store.item(ids[0])?.serverAssetID)

@@ -531,6 +531,7 @@ struct BackupEngineTests {
         await h.finishChunks()
         await h.engine.addCompletedToAlbums()
         #expect(h.server.albums.value["album-1"] == ["asset-C1", "asset-upload-1"])
+        #expect(try h.store.item("new")?.joinedAlbumIDList == ["album-1"])
         #expect(try h.store.pendingAlbumAdditions().isEmpty)
     }
 
@@ -547,6 +548,7 @@ struct BackupEngineTests {
 
         #expect(try h.store.pendingAlbumAdditions().isEmpty)
         #expect(h.server.albums.value.isEmpty)
+        #expect(try h.store.item("old")?.joinedAlbumIDs == "")
     }
 
     @Test("取消备份：还没上传的不再上传、不再加入相册；正在上传的让它传完")

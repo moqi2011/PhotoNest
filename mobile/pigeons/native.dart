@@ -166,6 +166,7 @@ class BackupSettingsData {
     required this.pauseOnLowPower,
     required this.keepScreenOn,
     required this.scope,
+    this.currentAlbumId,
   });
 
   bool autoBackup;
@@ -174,6 +175,9 @@ class BackupSettingsData {
   bool pauseOnLowPower;
   bool keepScreenOn;
   BackupScopeData scope;
+
+  /// 备份页当前的目标云端相册；"" 表示只备份到照片库，null 表示还没选
+  String? currentAlbumId;
 }
 
 class FailedItem {
@@ -212,6 +216,9 @@ class GridItem {
     required this.isLive,
     required this.state,
     this.error,
+    this.serverAssetId,
+    required this.pendingAlbumIds,
+    required this.joinedAlbumIds,
   });
 
   /// PHAsset.localIdentifier
@@ -225,6 +232,15 @@ class GridItem {
 
   /// 失败原因
   String? error;
+
+  /// 服务端已有时的 Asset ID（与相册内容比对）
+  String? serverAssetId;
+
+  /// 备份完成后要加入的相册
+  List<String> pendingAlbumIds;
+
+  /// 本机加入过的相册（在 Web 端加入的要查服务端）
+  List<String> joinedAlbumIds;
 }
 
 class GridPage {
@@ -267,9 +283,14 @@ abstract class BackupApi {
   @async
   int backUp(List<String> ids, String? albumId);
 
-  /// 取消备份：还没开始上传的不再上传、不再加入相册；正在上传的让它传完。返回取消的数量
+  /// 取消勾选（还没加入相册的）：albumId 为 null 时取消备份（还没开始上传的不再上传，正在上传的让它传完）；
+  /// 否则不再加入这个相册，没有别的待加入相册时取消备份。返回改动的数量
   @async
-  int cancel(List<String> ids);
+  int cancel(List<String> ids, String? albumId);
+
+  /// 从相册移除已加入的照片（照片仍在服务端的照片库中）。返回移除的数量
+  @async
+  int removeFromAlbum(List<String> ids, String albumId);
 }
 
 /// 云端相册（自己的）
@@ -292,6 +313,10 @@ abstract class CloudApi {
 
   @async
   CloudAlbum createAlbum(String title);
+
+  /// 相册中全部照片的服务端 ID（勾选状态，含在 Web 端加入的）。相册不存在时抛出 not_found
+  @async
+  List<String> albumAssetIds(String albumId);
 }
 
 // ---------------------------------------------------------------------------

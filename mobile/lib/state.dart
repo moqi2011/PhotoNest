@@ -85,6 +85,7 @@ class SettingsController extends AsyncNotifier<BackupSettingsData> {
       pauseOnLowPower: current.pauseOnLowPower,
       keepScreenOn: current.keepScreenOn,
       scope: BackupScopeData(allPhotos: current.scope.allPhotos, albumIds: [...current.scope.albumIds]),
+      currentAlbumId: current.currentAlbumId,
     );
     edit(next);
     state = AsyncData(next);
@@ -132,6 +133,32 @@ final gridPageProvider = FutureProvider.autoDispose.family<GridPage, int>((ref, 
 final cloudAlbumsProvider = FutureProvider.autoDispose<List<CloudAlbum>>(
   (ref) => ref.watch(nativeProvider).cloud.albums(),
 );
+
+/// 相册中照片的服务端 ID（含在 Web 端加入的），按相册；勾选、移除后在本地增减，不重新读取
+final albumMembersProvider = AsyncNotifierProvider.family<AlbumMembers, Set<String>, String>(AlbumMembers.new);
+
+class AlbumMembers extends AsyncNotifier<Set<String>> {
+  AlbumMembers(this.albumId);
+
+  final String albumId;
+
+  @override
+  Future<Set<String>> build() async => (await ref.read(nativeProvider).cloud.albumAssetIds(albumId)).toSet();
+
+  void add(Iterable<String> assetIds) => state = AsyncData({...?state.value, ...assetIds});
+
+  void remove(Iterable<String> assetIds) => state = AsyncData({...?state.value}..removeAll(assetIds));
+}
+
+/// 在相册 album（"" 表示照片库）下这一项是否勾选
+bool isChecked(GridItem item, String album, Set<String> members) {
+  if (album.isEmpty) {
+    return item.state != ItemBackupState.notSelected && item.state != ItemBackupState.skipped;
+  }
+  return item.pendingAlbumIds.contains(album) ||
+      item.joinedAlbumIds.contains(album) ||
+      (item.serverAssetId != null && members.contains(item.serverAssetId));
+}
 
 /// 正在上传的照片的进度（0~1），按 localIdentifier
 final uploadProgressProvider = Provider<Map<String, double>>((ref) {

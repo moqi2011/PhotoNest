@@ -568,6 +568,7 @@ class BackupSettingsData {
     required this.pauseOnLowPower,
     required this.keepScreenOn,
     required this.scope,
+    this.currentAlbumId,
   });
 
   bool autoBackup;
@@ -582,8 +583,11 @@ class BackupSettingsData {
 
   BackupScopeData scope;
 
+  /// 备份页当前的目标云端相册；"" 表示只备份到照片库，null 表示还没选
+  String? currentAlbumId;
+
   List<Object?> _toList() {
-    return <Object?>[autoBackup, wifiOnly, chargingOnly, pauseOnLowPower, keepScreenOn, scope];
+    return <Object?>[autoBackup, wifiOnly, chargingOnly, pauseOnLowPower, keepScreenOn, scope, currentAlbumId];
   }
 
   Object encode() {
@@ -599,6 +603,7 @@ class BackupSettingsData {
       pauseOnLowPower: result[3]! as bool,
       keepScreenOn: result[4]! as bool,
       scope: result[5]! as BackupScopeData,
+      currentAlbumId: result[6] as String?,
     );
   }
 
@@ -616,7 +621,8 @@ class BackupSettingsData {
         _deepEquals(chargingOnly, other.chargingOnly) &&
         _deepEquals(pauseOnLowPower, other.pauseOnLowPower) &&
         _deepEquals(keepScreenOn, other.keepScreenOn) &&
-        _deepEquals(scope, other.scope);
+        _deepEquals(scope, other.scope) &&
+        _deepEquals(currentAlbumId, other.currentAlbumId);
   }
 
   @override
@@ -625,7 +631,7 @@ class BackupSettingsData {
 
   @override
   String toString() {
-    return 'BackupSettingsData(autoBackup: $autoBackup, wifiOnly: $wifiOnly, chargingOnly: $chargingOnly, pauseOnLowPower: $pauseOnLowPower, keepScreenOn: $keepScreenOn, scope: $scope)';
+    return 'BackupSettingsData(autoBackup: $autoBackup, wifiOnly: $wifiOnly, chargingOnly: $chargingOnly, pauseOnLowPower: $pauseOnLowPower, keepScreenOn: $keepScreenOn, scope: $scope, currentAlbumId: $currentAlbumId)';
   }
 }
 
@@ -696,6 +702,9 @@ class GridItem {
     required this.isLive,
     required this.state,
     this.error,
+    this.serverAssetId,
+    required this.pendingAlbumIds,
+    required this.joinedAlbumIds,
   });
 
   /// PHAsset.localIdentifier
@@ -713,8 +722,17 @@ class GridItem {
   /// 失败原因
   String? error;
 
+  /// 服务端已有时的 Asset ID（与相册内容比对）
+  String? serverAssetId;
+
+  /// 备份完成后要加入的相册
+  List<String> pendingAlbumIds;
+
+  /// 本机加入过的相册（在 Web 端加入的要查服务端）
+  List<String> joinedAlbumIds;
+
   List<Object?> _toList() {
-    return <Object?>[id, mediaType, createdAtMs, isLive, state, error];
+    return <Object?>[id, mediaType, createdAtMs, isLive, state, error, serverAssetId, pendingAlbumIds, joinedAlbumIds];
   }
 
   Object encode() {
@@ -730,6 +748,9 @@ class GridItem {
       isLive: result[3]! as bool,
       state: result[4]! as ItemBackupState,
       error: result[5] as String?,
+      serverAssetId: result[6] as String?,
+      pendingAlbumIds: (result[7]! as List<Object?>).cast<String>(),
+      joinedAlbumIds: (result[8]! as List<Object?>).cast<String>(),
     );
   }
 
@@ -747,7 +768,10 @@ class GridItem {
         _deepEquals(createdAtMs, other.createdAtMs) &&
         _deepEquals(isLive, other.isLive) &&
         _deepEquals(state, other.state) &&
-        _deepEquals(error, other.error);
+        _deepEquals(error, other.error) &&
+        _deepEquals(serverAssetId, other.serverAssetId) &&
+        _deepEquals(pendingAlbumIds, other.pendingAlbumIds) &&
+        _deepEquals(joinedAlbumIds, other.joinedAlbumIds);
   }
 
   @override
@@ -756,7 +780,7 @@ class GridItem {
 
   @override
   String toString() {
-    return 'GridItem(id: $id, mediaType: $mediaType, createdAtMs: $createdAtMs, isLive: $isLive, state: $state, error: $error)';
+    return 'GridItem(id: $id, mediaType: $mediaType, createdAtMs: $createdAtMs, isLive: $isLive, state: $state, error: $error, serverAssetId: $serverAssetId, pendingAlbumIds: $pendingAlbumIds, joinedAlbumIds: $joinedAlbumIds)';
   }
 }
 
@@ -1272,15 +1296,35 @@ class BackupApi {
     return pigeonVar_replyValue! as int;
   }
 
-  /// 取消备份：还没开始上传的不再上传、不再加入相册；正在上传的让它传完。返回取消的数量
-  Future<int> cancel(List<String> ids) async {
+  /// 取消勾选（还没加入相册的）：albumId 为 null 时取消备份（还没开始上传的不再上传，正在上传的让它传完）；
+  /// 否则不再加入这个相册，没有别的待加入相册时取消备份。返回改动的数量
+  Future<int> cancel(List<String> ids, String? albumId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.cancel$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids, albumId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// 从相册移除已加入的照片（照片仍在服务端的照片库中）。返回移除的数量
+  Future<int> removeFromAlbum(List<String> ids, String albumId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.photonest.BackupApi.removeFromAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids, albumId]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
@@ -1337,6 +1381,24 @@ class CloudApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as CloudAlbum;
+  }
+
+  /// 相册中全部照片的服务端 ID（勾选状态，含在 Web 端加入的）。相册不存在时抛出 not_found
+  Future<List<String>> albumAssetIds(String albumId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.albumAssetIds$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<String>();
   }
 }
 

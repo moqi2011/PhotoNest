@@ -55,8 +55,10 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
     public var size: Int64?
     /// 用户选了要备份。没选的只核对服务端是否已有（L2，不导出、不上传）
     public var queued: Bool
-    /// 备份完成后要加入的云端相册（逗号分隔的 ID），加入后清除
+    /// 备份完成后要加入的云端相册（逗号分隔的 ID），加入后移到 joinedAlbumIDs
     public var albumIDs: String
+    /// 本机加入过的云端相册（逗号分隔）；在 Web 端加入的由 App 向服务端查询
+    public var joinedAlbumIDs: String
     /// 后选的排在前面（数字大的先处理）
     public var priority: Int
     /// 没选的照片已按云标识核对过（服务端没有）；照片修改后重新核对
@@ -74,6 +76,7 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
         failures = 0
         queued = false
         albumIDs = ""
+        joinedAlbumIDs = ""
         priority = 0
         checked = false
         updatedAt = now
@@ -81,6 +84,7 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
 
     public var subtypeList: [String] { subtypes.split(separator: ",").map(String.init) }
     public var albumIDList: [String] { albumIDs.split(separator: ",").map(String.init) }
+    public var joinedAlbumIDList: [String] { joinedAlbumIDs.split(separator: ",").map(String.init) }
 
     var record: LocalAssetRecord {
         get {
@@ -174,6 +178,7 @@ public final class BackupStore: Sendable {
             try db.alter(table: BackupItem.databaseTableName) { t in
                 t.add(column: "queued", .boolean).notNull().defaults(to: false)
                 t.add(column: "albumIDs", .text).notNull().defaults(to: "")
+                t.add(column: "joinedAlbumIDs", .text).notNull().defaults(to: "")
                 t.add(column: "priority", .integer).notNull().defaults(to: 0)
                 t.add(column: "checked", .boolean).notNull().defaults(to: false)
             }
@@ -442,16 +447,52 @@ public final class BackupStore: Sendable {
         return result
     }
 
-    /// 加入相册后（或相册已不存在）清除这些记录中的这个相册；服务端已删除的照片不会再加入相册，一并清除
-    public func clearAlbum(_ albumID: String, from localIdentifiers: [String], now: Date) throws {
+    /// 加入相册后（`joined`）或相册已不存在时清除这些记录中待加入的这个相册；服务端已删除的照片不会再加入相册，一并清除
+    public func clearAlbum(_ albumID: String, from localIdentifiers: [String], joined: Bool = true, now: Date) throws {
         try database.write { db in
             for var item in try BackupItem.filter(keys: localIdentifiers).fetchAll(db) {
                 item.albumIDs = item.albumIDList.filter { $0 != albumID }.joined(separator: ",")
+                if joined, !item.joinedAlbumIDList.contains(albumID) {
+                    item.joinedAlbumIDs = (item.joinedAlbumIDList + [albumID]).joined(separator: ",")
+                }
                 item.updatedAt = now
                 try item.update(db)
             }
             try BackupItem.filter(Column("state") == BackupState.skipped && Column("albumIDs") != "")
                 .updateAll(db, Column("albumIDs").set(to: ""))
+        }
+    }
+
+    /// 在相册 `albumID` 下取消勾选还没加入相册的：不再加入这个相册；没有别的待加入相册时取消上传（同 `unqueue`）。
+    /// 返回改动的数量
+    @discardableResult
+    public func cancelAlbum(_ albumID: String, from localIdentifiers: [String], now: Date) throws -> Int {
+        let (changed, emptied) = try database.write { db -> (Int, [String]) in
+            var changed = 0
+            var emptied: [String] = []
+            for var item in try BackupItem.filter(keys: localIdentifiers).fetchAll(db)
+            where item.albumIDList.contains(albumID) {
+                item.albumIDs = item.albumIDList.filter { $0 != albumID }.joined(separator: ",")
+                item.updatedAt = now
+                try item.update(db)
+                changed += 1
+                if item.albumIDs.isEmpty { emptied.append(item.localIdentifier) }
+            }
+            return (changed, emptied)
+        }
+        try unqueue(emptied, now: now)
+        return changed
+    }
+
+    /// 从相册移除后：不再算作这个相册的成员（也不再待加入）
+    public func leaveAlbum(_ albumID: String, from localIdentifiers: [String], now: Date) throws {
+        try database.write { db in
+            for var item in try BackupItem.filter(keys: localIdentifiers).fetchAll(db) {
+                item.albumIDs = item.albumIDList.filter { $0 != albumID }.joined(separator: ",")
+                item.joinedAlbumIDs = item.joinedAlbumIDList.filter { $0 != albumID }.joined(separator: ",")
+                item.updatedAt = now
+                try item.update(db)
+            }
         }
     }
 

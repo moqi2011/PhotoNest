@@ -268,7 +268,8 @@ class FakeBackupApi extends BackupApi {
 
   void _addToAlbums(_FakeItem item) {
     for (final album in item.albums) {
-      cloud.added(album, 1);
+      cloud.add(album, [item.assetId]);
+      if (!item.joined.contains(album)) item.joined.add(album);
     }
     item.albums.clear();
   }
@@ -359,11 +360,13 @@ class FakeBackupApi extends BackupApi {
   Future<int> backUp(List<String> ids, String? albumId) async {
     _topPriority += 1;
     var count = 0;
-    var added = 0;
     for (final item in _items.where((i) => ids.contains(i.id))) {
       if (item.state == ItemBackupState.skipped) continue;
       if (item.state == ItemBackupState.done) {
-        if (albumId != null) added += 1;
+        if (albumId != null) {
+          cloud.add(albumId, [item.assetId]);
+          if (!item.joined.contains(albumId)) item.joined.add(albumId);
+        }
         continue;
       }
       item
@@ -375,7 +378,6 @@ class FakeBackupApi extends BackupApi {
       }
       count += 1;
     }
-    if (albumId != null && added > 0) cloud.added(albumId, added);
     _log('选择备份 ${ids.length} 项（需要上传 $count 项）');
     _emit();
     if (count > 0) await start();
@@ -383,21 +385,39 @@ class FakeBackupApi extends BackupApi {
   }
 
   @override
-  Future<int> cancel(List<String> ids) async {
+  Future<int> cancel(List<String> ids, String? albumId) async {
     var count = 0;
-    for (final item in _items.where(
-      (i) => ids.contains(i.id) && (i.state == ItemBackupState.queued || i.state == ItemBackupState.failed),
-    )) {
-      item
-        ..state = ItemBackupState.notSelected
-        ..selected = false
-        ..failures = 0
-        ..albums.clear();
-      count += 1;
+    for (final item in _items.where((i) => ids.contains(i.id))) {
+      if (albumId != null) {
+        if (!item.albums.remove(albumId)) continue;
+        count += 1;
+        if (item.albums.isNotEmpty) continue;
+      }
+      if (item.state == ItemBackupState.queued || item.state == ItemBackupState.failed) {
+        item
+          ..state = ItemBackupState.notSelected
+          ..selected = false
+          ..failures = 0
+          ..albums.clear();
+        if (albumId == null) count += 1;
+      }
     }
-    _log('取消备份 $count 项');
+    _log('取消勾选 $count 项');
     _emit();
     return count;
+  }
+
+  @override
+  Future<int> removeFromAlbum(List<String> ids, String albumId) async {
+    final items = _items.where((i) => ids.contains(i.id) && i.state == ItemBackupState.done).toList();
+    cloud.remove(albumId, [for (final i in items) i.assetId]);
+    for (final item in items) {
+      item.joined.remove(albumId);
+      item.albums.remove(albumId);
+    }
+    _log('从相册移除 ${items.length} 项');
+    _emit();
+    return items.length;
   }
 }
 
@@ -417,7 +437,12 @@ class _FakeItem {
   int failures = 0;
   String? error;
   DateTime? retryAt;
+
+  /// 待加入、已加入的相册
   final albums = <String>[];
+  final joined = <String>[];
+
+  String get assetId => 'asset-$number';
 
   String get id => 'fake/$number';
   String get title => 'IMG_${number.toString().padLeft(4, '0')}.${mediaType == 'video' ? 'MOV' : 'HEIC'}';
@@ -429,34 +454,45 @@ class _FakeItem {
     isLive: mediaType == 'live_photo',
     state: state,
     error: state == ItemBackupState.failed ? error : null,
+    serverAssetId: state == ItemBackupState.done ? assetId : null,
+    pendingAlbumIds: [...albums],
+    joinedAlbumIds: [...joined],
   );
 }
 
-/// 模拟的云端相册
+/// 模拟的云端相册。“旅行”“孩子”里已有一些较早的照片（相当于在 Web 端加入的）
 class FakeCloudApi extends CloudApi {
-  final _albums = [
-    CloudAlbum(id: 'cloud/1', title: '旅行', assetCount: 128),
-    CloudAlbum(id: 'cloud/2', title: '孩子', assetCount: 2346),
-    CloudAlbum(id: 'cloud/3', title: '2026 三亚', assetCount: 57),
-  ];
+  final _titles = <String, String>{'cloud/1': '旅行', 'cloud/2': '孩子', 'cloud/3': '2026 三亚'};
+  final _members = <String, Set<String>>{
+    'cloud/1': {for (var i = 200; i <= 210; i++) 'asset-$i'},
+    'cloud/2': {for (var i = 150; i <= 179; i++) 'asset-$i'},
+    'cloud/3': {},
+  };
   var _next = 4;
 
-  void added(String albumId, int count) {
-    for (final album in _albums.where((a) => a.id == albumId)) {
-      album.assetCount += count;
-    }
-  }
+  void add(String albumId, Iterable<String> assetIds) => _members[albumId]?.addAll(assetIds);
+
+  void remove(String albumId, Iterable<String> assetIds) => _members[albumId]?.removeAll(assetIds);
 
   @override
   Future<List<CloudAlbum>> albums() async => [
-    for (final a in _albums) CloudAlbum(id: a.id, title: a.title, assetCount: a.assetCount),
+    for (final id in _titles.keys.toList().reversed)
+      CloudAlbum(id: id, title: _titles[id]!, assetCount: _members[id]!.length),
   ];
 
   @override
   Future<CloudAlbum> createAlbum(String title) async {
-    final album = CloudAlbum(id: 'cloud/${_next++}', title: title, assetCount: 0);
-    _albums.insert(0, album);
-    return CloudAlbum(id: album.id, title: album.title, assetCount: 0);
+    final id = 'cloud/${_next++}';
+    _titles[id] = title;
+    _members[id] = {};
+    return CloudAlbum(id: id, title: title, assetCount: 0);
+  }
+
+  @override
+  Future<List<String>> albumAssetIds(String albumId) async {
+    final members = _members[albumId];
+    if (members == null) throw PlatformException(code: 'not_found', message: '相册已不存在');
+    return members.toList();
   }
 }
 
