@@ -22,9 +22,10 @@ struct PhotoKitLibrary: PhotoLibrary {
 
     // MARK: - 扫描
 
-    func items() async throws -> [LibraryItem] {
+    // 写全模块名：Runner 里还能看到另一个同名的 LibraryItem（Xcode 报 ambiguous for type lookup）
+    func items() async throws -> [PhotoNestBackup.LibraryItem] {
         let scope = scope()
-        var items: [LibraryItem] = []
+        var items: [PhotoNestBackup.LibraryItem] = []
         var seen = Set<String>()
         func collect(_ result: PHFetchResult<PHAsset>) {
             result.enumerateObjects { asset, _, _ in
@@ -32,7 +33,7 @@ struct PhotoKitLibrary: PhotoLibrary {
                     seen.insert(asset.localIdentifier).inserted
                 else { return }
                 items.append(
-                    LibraryItem(
+                    PhotoNestBackup.LibraryItem(
                         localIdentifier: asset.localIdentifier, mediaType: Self.mediaType(of: asset),
                         createdAt: asset.creationDate, modificationDate: asset.modificationDate,
                         isFavorite: asset.isFavorite, subtypes: Self.subtypes(of: asset)))
