@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,13 +63,13 @@ void main() {
     final (_, stub) = await pumpApp(tester);
 
     expect(find.text('登录'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, '内网地址'), ' http://192.168.1.10:8080 ');
-    await tester.enterText(find.widgetWithText(TextField, '用户名'), 'ios');
-    await tester.enterText(find.widgetWithText(TextField, '密码'), 'wrong');
+    await tester.enterText(find.byKey(const ValueKey('lan')), ' http://192.168.1.10:8080 ');
+    await tester.enterText(find.byKey(const ValueKey('username')), 'ios');
+    await tester.enterText(find.byKey(const ValueKey('password')), 'wrong');
     await tapText(tester, '登录');
     expect(find.text('用户名或密码错误'), findsOneWidget);
 
-    await tester.enterText(find.widgetWithText(TextField, '密码'), 'right');
+    await tester.enterText(find.byKey(const ValueKey('password')), 'right');
     await tapText(tester, '登录');
 
     expect(stub.lastRequest!.lanUrl, 'http://192.168.1.10:8080');
@@ -119,7 +119,7 @@ void main() {
       scrollable: find.descendant(of: find.byType(SettingsPage), matching: find.byType(Scrollable)),
     );
     await tapText(tester, '退出登录');
-    await tapText(tester, '退出登录'); // 确认对话框
+    await tapText(tester, '退出登录'); // 底部的确认操作表
     expect(find.text('登录'), findsOneWidget);
   });
 
@@ -133,7 +133,7 @@ void main() {
     expect(find.text('全部照片'), findsOneWidget);
     await tapText(tester, '备份范围');
 
-    TextButton save() => tester.widget<TextButton>(find.widgetWithText(TextButton, '保存'));
+    CupertinoButton save() => tester.widget<CupertinoButton>(find.widgetWithText(CupertinoButton, '保存'));
     expect(save().onPressed, isNull); // 没有改动
     await tapText(tester, '选择的相簿');
     expect(find.text('请至少选择一个相簿'), findsOneWidget);
@@ -169,9 +169,11 @@ void main() {
     expect(find.textContaining('自动重试（已失败 2 次）'), findsOneWidget);
 
     await tapText(tester, '全部重试');
-    expect(find.text('已重新排队 1 项，开始备份'), findsOneWidget);
+    expect(find.text('已重新排队 1 项'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 10 * 70));
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2)); // 提示自动消失
+    expect(find.text('已重新排队 1 项'), findsNothing);
   });
 
   testWidgets('诊断日志：显示原生的日志，可以清空', (tester) async {
@@ -190,9 +192,9 @@ void main() {
     await tapText(tester, '诊断日志');
     expect(find.textContaining('停止备份（模拟）'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('清空'));
+    await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
     await tester.pumpAndSettle();
-    await tapText(tester, '清空');
+    await tapText(tester, '清空日志');
     expect(find.text('没有日志'), findsOneWidget);
     expect(await native.diagnostics.logText(), isEmpty);
   });

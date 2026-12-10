@@ -1,9 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../backup/failed_page.dart';
+import '../backup/backup_page.dart';
 import '../backup/format.dart';
 import '../common/group.dart';
+import '../common/theme.dart';
 import '../native/bridge.dart';
 import '../state.dart';
 import 'log_page.dart';
@@ -24,125 +25,129 @@ class SettingsPage extends ConsumerWidget {
     final failed = ref.watch(snapshotProvider.select((s) => s.value?.counts.failed ?? 0));
     final native = ref.read(nativeProvider);
     final controller = ref.read(settingsProvider.notifier);
-    return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          if (session != null)
-            SectionGroup(
-              title: '账号',
-              children: [
-                InfoRow(title: '用户名', value: session.username),
-                InfoRow(
-                  title: '服务器',
-                  subtitle: session.serverUrl,
-                  value: session.serverUrl == session.wanUrl ? '外网' : '内网',
-                ),
-              ],
-            ),
-          if (settings != null)
-            SectionGroup(
-              title: '备份',
-              footer: '“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。首次备份照片较多时，建议打开“屏幕常亮”并接上电源。',
-              children: [
-                _ScopeRow(scope: settings.scope),
-                _toggle('打开 App 时自动备份', settings.autoBackup, (v) => controller.change((s) => s.autoBackup = v)),
-                _toggle('仅在 Wi-Fi 下备份', settings.wifiOnly, (v) => controller.change((s) => s.wifiOnly = v)),
-                _toggle('仅在充电时备份', settings.chargingOnly, (v) => controller.change((s) => s.chargingOnly = v)),
-                _toggle('低电量模式下暂停', settings.pauseOnLowPower, (v) => controller.change((s) => s.pauseOnLowPower = v)),
-                _toggle('备份时屏幕常亮', settings.keepScreenOn, (v) => controller.change((s) => s.keepScreenOn = v)),
-              ],
-            ),
-          if (authorization != null)
-            SectionGroup(
-              title: '相册',
-              children: [
-                InfoRow(title: '访问权限', value: authorizationText(authorization)),
-                if (authorization == PhotoAuthorization.limited)
-                  ActionRow(title: '调整可访问的照片', onTap: native.library.presentLimitedPicker),
-                ActionRow(title: '在系统设置中修改', onTap: native.library.openSettings),
-              ],
-            ),
-          SectionGroup(
-            title: '诊断',
-            footer: '“重新核对”会清空本机的备份记录，再与服务器逐一核对；已备份的照片不会重复上传。',
+    return GroupedPage(
+      title: '设置',
+      children: [
+        if (session != null)
+          Section(
+            header: '账号',
             children: [
-              NavigationRow(title: '失败的项目', value: '$failed', onTap: () => _push(context, const FailedPage())),
-              NavigationRow(title: '诊断日志', onTap: () => _push(context, const LogPage())),
-              ActionRow(title: '重新核对全部照片', onTap: () => _confirmReset(context, ref)),
+              InfoTile(title: '用户名', value: session.username),
+              InfoTile(
+                title: '服务器',
+                subtitle: session.serverUrl,
+                value: session.serverUrl == session.wanUrl ? '外网' : '内网',
+              ),
             ],
           ),
-          SectionGroup(
-            children: [ActionRow(title: '退出登录', destructive: true, onTap: () => _confirmLogout(context, ref))],
-          ),
-          if (version != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                'PhotoNest $version',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
+        if (settings != null)
+          Section(
+            header: '备份',
+            footer: '“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。首次备份照片较多时，建议打开“屏幕常亮”并接上电源。',
+            children: [
+              _ScopeTile(scope: settings.scope),
+              SwitchTile(
+                title: '打开 App 时自动备份',
+                value: settings.autoBackup,
+                onChanged: (v) => controller.change((s) => s.autoBackup = v),
               ),
+              SwitchTile(
+                title: '仅在 Wi-Fi 下备份',
+                value: settings.wifiOnly,
+                onChanged: (v) => controller.change((s) => s.wifiOnly = v),
+              ),
+              SwitchTile(
+                title: '仅在充电时备份',
+                value: settings.chargingOnly,
+                onChanged: (v) => controller.change((s) => s.chargingOnly = v),
+              ),
+              SwitchTile(
+                title: '低电量模式下暂停',
+                value: settings.pauseOnLowPower,
+                onChanged: (v) => controller.change((s) => s.pauseOnLowPower = v),
+              ),
+              SwitchTile(
+                title: '备份时屏幕常亮',
+                value: settings.keepScreenOn,
+                onChanged: (v) => controller.change((s) => s.keepScreenOn = v),
+              ),
+            ],
+          ),
+        if (authorization != null)
+          Section(
+            header: '相册',
+            children: [
+              InfoTile(title: '访问权限', value: authorizationText(authorization)),
+              if (authorization == PhotoAuthorization.limited)
+                ActionTile(title: '调整可访问的照片', onTap: native.library.presentLimitedPicker),
+              ActionTile(title: '在系统设置中修改', onTap: native.library.openSettings),
+            ],
+          ),
+        Section(
+          header: '诊断',
+          footer: '“重新核对”会清空本机的备份记录，再与服务器逐一核对；已备份的照片不会重复上传。',
+          children: [
+            NavigationTile(title: '失败的项目', value: '$failed', onTap: () => openFailed(context)),
+            NavigationTile(
+              title: '诊断日志',
+              onTap: () => Navigator.push(context, CupertinoPageRoute<void>(builder: (_) => const LogPage())),
             ),
-        ],
-      ),
+            ActionTile(title: '重新核对全部照片', onTap: () => _confirmReset(context, ref)),
+          ],
+        ),
+        Section(
+          children: [ActionTile(title: '退出登录', destructive: true, onTap: () => _confirmLogout(context, ref))],
+        ),
+        if (version != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'PhotoNest $version',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: context.secondaryLabel),
+            ),
+          ),
+      ],
     );
-  }
-
-  Widget _toggle(String title, bool value, ValueChanged<bool> onChanged) {
-    return SwitchListTile.adaptive(title: Text(title), value: value, onChanged: onChanged);
   }
 
   Future<void> _confirmReset(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog.adaptive(
-        title: const Text('重新核对全部照片？'),
-        content: const Text('会清空本机的备份记录，然后重新扫描相册、与服务器核对。照片很多时需要一些时间。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('重新核对')),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: '重新核对全部照片？',
+      message: '会清空本机的备份记录，然后重新扫描相册、与服务器核对。照片很多时需要一些时间。',
+      action: '重新核对',
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     final backup = ref.read(nativeProvider).backup;
     await backup.resetLocalRecords();
     await backup.start();
   }
 
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog.adaptive(
-        title: const Text('退出登录？'),
-        content: const Text('会停止备份并清除本机的备份记录。服务器上的照片不受影响，重新登录后很快就能核对完。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('退出登录')),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: '退出登录？',
+      message: '会停止备份并清除本机的备份记录。服务器上的照片不受影响，重新登录后很快就能核对完。',
+      action: '退出登录',
     );
-    if (confirmed == true) await ref.read(sessionProvider.notifier).logout();
+    if (confirmed) await ref.read(sessionProvider.notifier).logout();
   }
 }
 
-void _push(BuildContext context, Widget page) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
-
 /// 备份范围：选了一个相簿时显示它的名字，要读一次相簿列表
-class _ScopeRow extends ConsumerWidget {
-  const _ScopeRow({required this.scope});
+class _ScopeTile extends ConsumerWidget {
+  const _ScopeTile({required this.scope});
 
   final BackupScopeData scope;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final albums = !scope.allPhotos && scope.albumIds.length == 1 ? ref.watch(albumsProvider).value : null;
-    return NavigationRow(
+    return NavigationTile(
       title: '备份范围',
       value: scopeText(scope, albums),
-      onTap: () => _push(context, ScopePage(initial: scope)),
+      onTap: () => Navigator.push(context, CupertinoPageRoute<void>(builder: (_) => ScopePage(initial: scope))),
     );
   }
 }

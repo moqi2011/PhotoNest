@@ -115,7 +115,7 @@ flowchart LR
 | 占位图 | ThumbHash 解码（Dart），用 `tests/data/thumbhash_vectors.json` 校验与服务端一致 | |
 | 视频、Live Photo | video_player（iOS 上即 AVPlayer） | |
 | 分享日志 | share_plus | 带原生代码，但很常用 |
-| 界面风格 | Material 3，按 iOS 习惯调整（大标题、滑动返回、系统字体） | Cupertino 组件不全，混用反而不统一 |
+| 界面风格 | iOS 原生风格，全部用 Cupertino 组件（`cupertino_ui` 包）：大标题导航栏、inset grouped 分组列表、标签栏各自的导航栈、操作表 | 最初用 Material 3 按 iOS 习惯调整，看起来仍不像 iOS App，2026-12 改为 Cupertino；不再依赖 `material_ui` |
 
 ### 5.2 页面
 

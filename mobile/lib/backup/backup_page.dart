@@ -1,6 +1,7 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../common/group.dart';
 import '../common/theme.dart';
 import '../native/bridge.dart';
 import '../state.dart';
@@ -15,21 +16,35 @@ class BackupPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(snapshotProvider);
     final authorization = ref.watch(authorizationProvider).value;
-    return Scaffold(
-      appBar: AppBar(title: const Text('备份')),
-      body: snapshot.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(child: Text(errorText(error))),
-        data: (s) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          children: [
-            ..._notices(context, ref, s, authorization),
-            _ProgressCard(snapshot: s, authorization: authorization),
-            const SizedBox(height: 12),
-            _Stats(counts: s.counts),
-            if (s.uploads.isNotEmpty) ...[const SizedBox(height: 20), _UploadsCard(uploads: s.uploads)],
-          ],
-        ),
+    return snapshot.when(
+      loading: () => const CupertinoPageScaffold(child: Center(child: CupertinoActivityIndicator())),
+      error: (error, _) => CupertinoPageScaffold(child: Center(child: Text(errorText(error)))),
+      data: (s) => GroupedPage(
+        title: '备份',
+        children: [
+          ..._notices(context, ref, s, authorization),
+          _StatusCard(snapshot: s, authorization: authorization),
+          Section(
+            children: [
+              InfoTile(title: '已备份', value: '${s.counts.done + s.counts.skipped}'),
+              InfoTile(title: '待备份', value: '${s.counts.pending + s.counts.inFlight}'),
+              CupertinoListTile(
+                title: const Text('失败'),
+                additionalInfo: Text(
+                  '${s.counts.failed}',
+                  style: s.counts.failed > 0 ? TextStyle(color: context.destructive) : null,
+                ),
+                trailing: const CupertinoListTileChevron(),
+                onTap: () => openFailed(context),
+              ),
+            ],
+          ),
+          if (s.uploads.isNotEmpty)
+            Section(
+              header: '正在上传',
+              children: [for (final upload in s.uploads) _UploadTile(upload: upload)],
+            ),
+        ],
       ),
     );
   }
@@ -41,8 +56,8 @@ class BackupPage extends ConsumerWidget {
       case PhotoAuthorization.notDetermined:
         notices.add(
           NoticeCard(
-            icon: Icons.photo_library_outlined,
-            color: Theme.of(context).colorScheme.primary,
+            icon: CupertinoIcons.photo_on_rectangle,
+            color: brandColor,
             text: '需要访问相册才能备份照片。',
             action: ('允许访问', () => ref.read(authorizationProvider.notifier).request()),
           ),
@@ -50,8 +65,8 @@ class BackupPage extends ConsumerWidget {
       case PhotoAuthorization.denied || PhotoAuthorization.restricted:
         notices.add(
           NoticeCard(
-            icon: Icons.block,
-            color: Colors.red,
+            icon: CupertinoIcons.lock_fill,
+            color: CupertinoColors.systemRed,
             text: '没有相册权限。请在系统设置中允许 PhotoNest 访问“所有照片”。',
             action: ('打开设置', native.library.openSettings),
           ),
@@ -59,8 +74,8 @@ class BackupPage extends ConsumerWidget {
       case PhotoAuthorization.limited:
         notices.add(
           NoticeCard(
-            icon: Icons.photo_library_outlined,
-            color: Colors.orange,
+            icon: CupertinoIcons.photo_on_rectangle,
+            color: CupertinoColors.systemOrange,
             text: '只允许访问了部分照片，只有这些照片会备份。',
             action: ('调整', native.library.presentLimitedPicker),
           ),
@@ -71,198 +86,121 @@ class BackupPage extends ConsumerWidget {
     if (s.lastError != null && !s.isRunning) {
       notices.add(
         NoticeCard(
-          icon: Icons.error_outline,
-          color: Colors.red,
+          icon: CupertinoIcons.exclamationmark_triangle_fill,
+          color: CupertinoColors.systemRed,
           text: s.lastError!,
-          action: s.counts.failed > 0 ? ('查看失败的项目', () => _openFailed(context)) : null,
+          action: s.counts.failed > 0 ? ('查看失败的项目', () => openFailed(context)) : null,
         ),
       );
     }
-    return [
-      for (final notice in notices) ...[notice, const SizedBox(height: 12)],
-    ];
+    return notices;
   }
 }
 
-class _ProgressCard extends ConsumerWidget {
-  const _ProgressCard({required this.snapshot, required this.authorization});
+void openFailed(BuildContext context) =>
+    Navigator.push(context, CupertinoPageRoute<void>(builder: (_) => const FailedPage(), title: '失败的项目'));
+
+/// 状态卡片：当前在做什么、总进度、开始 / 停止
+class _StatusCard extends ConsumerWidget {
+  const _StatusCard({required this.snapshot, required this.authorization});
 
   final BackupSnapshot snapshot;
   final PhotoAuthorization? authorization;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final s = snapshot;
     final counts = s.counts;
-    final fraction = progressFraction(counts);
     final allowed = authorization == PhotoAuthorization.authorized || authorization == PhotoAuthorization.limited;
     final backup = ref.read(nativeProvider).backup;
-    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
+    final secondary = TextStyle(fontSize: 13, color: context.secondaryLabel);
+    final done = counts.total > 0 && counts.pending + counts.inFlight + counts.failed == 0 && !s.isRunning;
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (s.isRunning)
+                const CupertinoActivityIndicator(radius: 11)
+              else
                 Icon(
-                  s.isRunning ? Icons.cloud_upload : Icons.cloud_done_outlined,
-                  color: theme.colorScheme.primary,
-                  size: 28,
+                  done ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.cloud_upload,
+                  color: done ? context.resolve(CupertinoColors.systemGreen) : context.tint,
+                  size: 26,
                 ),
-                const SizedBox(width: 10),
-                Expanded(child: Text(phaseText(s), style: theme.textTheme.titleMedium)),
-              ],
-            ),
-            const SizedBox(height: 16),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: counts.total == 0 ? 0 : fraction,
-                minHeight: 8,
-                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  phaseText(s),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: context.label),
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text('${counts.done + counts.skipped} / ${counts.total}', style: muted),
-                const Spacer(),
-                Text('已备份 ${formatBytes(counts.doneBytes)}', style: muted),
-              ],
-            ),
-            if (s.finishedAtMs != null && !s.isRunning) ...[
-              const SizedBox(height: 4),
-              Text('上次备份 ${formatTime(s.finishedAtMs!)}', style: theme.textTheme.bodySmall),
             ],
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: s.isRunning
-                  ? OutlinedButton.icon(onPressed: backup.stop, icon: const Icon(Icons.stop), label: const Text('停止'))
-                  : FilledButton.icon(
-                      onPressed: allowed ? backup.start : null,
-                      icon: const Icon(Icons.play_arrow),
-                      label: const Text('开始备份'),
-                    ),
-            ),
+          ),
+          const SizedBox(height: 14),
+          ProgressBar(value: progressFraction(counts)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text('${counts.done + counts.skipped} / ${counts.total}', style: secondary),
+              const Spacer(),
+              Text('已备份 ${formatBytes(counts.doneBytes)}', style: secondary),
+            ],
+          ),
+          if (s.finishedAtMs != null && !s.isRunning) ...[
+            const SizedBox(height: 2),
+            Text('上次备份 ${formatTime(s.finishedAtMs!)}', style: secondary),
           ],
-        ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: s.isRunning
+                ? CupertinoButton.tinted(onPressed: backup.stop, child: const Text('停止'))
+                : CupertinoButton.filled(onPressed: allowed ? backup.start : null, child: const Text('开始备份')),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _Stats extends StatelessWidget {
-  const _Stats({required this.counts});
+class _UploadTile extends StatelessWidget {
+  const _UploadTile({required this.upload});
 
-  final BackupCounts counts;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Expanded(
-          child: _Stat(label: '已备份', value: counts.done + counts.skipped, color: scheme.primary),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _Stat(label: '待备份', value: counts.pending + counts.inFlight, color: scheme.onSurface),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _Stat(
-            label: '失败',
-            value: counts.failed,
-            color: counts.failed > 0 ? Colors.red : scheme.onSurface,
-            onTap: () => _openFailed(context),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value, required this.color, this.onTap});
-
-  final String label;
-  final int value;
-  final Color color;
-  final VoidCallback? onTap;
+  final UploadProgress upload;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-          child: Column(
-            children: [
-              Text(
-                '$value',
-                style: theme.textTheme.titleLarge?.copyWith(color: color, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 2),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(label, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                  if (onTap != null) Icon(Icons.chevron_right, size: 14, color: theme.colorScheme.outline),
-                ],
-              ),
-            ],
-          ),
-        ),
+    return CupertinoListTile(
+      title: Text(upload.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 6, right: 8),
+        child: ProgressBar(value: upload.chunksTotal == 0 ? 0 : upload.chunksDone / upload.chunksTotal, height: 4),
       ),
+      additionalInfo: upload.bytes == null ? null : Text(formatBytes(upload.bytes!)),
     );
   }
 }
 
-class _UploadsCard extends StatelessWidget {
-  const _UploadsCard({required this.uploads});
+/// 与分组列表对齐的圆角卡片
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
 
-  final List<UploadProgress> uploads;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Text('正在上传', style: theme.textTheme.titleSmall),
-        ),
-        Card(
-          child: Column(
-            children: [
-              for (final upload in uploads)
-                ListTile(
-                  title: Text(upload.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: LinearProgressIndicator(
-                      value: upload.chunksTotal == 0 ? null : upload.chunksDone / upload.chunksTotal,
-                    ),
-                  ),
-                  trailing: upload.bytes == null ? null : Text(formatBytes(upload.bytes!)),
-                ),
-            ],
-          ),
-        ),
-      ],
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: context.groupedCard, borderRadius: BorderRadius.circular(10)),
+      child: child,
     );
   }
 }
 
-/// 提醒卡片，可带一个按钮
+/// 提醒卡片：彩色图标、说明文字，可带一个按钮
 class NoticeCard extends StatelessWidget {
   const NoticeCard({super.key, required this.icon, required this.color, required this.text, this.action});
 
@@ -273,24 +211,27 @@ class NoticeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final resolved = context.resolve(color);
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+      margin: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: context.groupedCard, borderRadius: BorderRadius.circular(10)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: color),
+          Icon(icon, color: resolved, size: 22),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(text),
+                Text(text, style: TextStyle(fontSize: 15, color: context.label)),
                 if (action != null)
-                  TextButton(
+                  CupertinoButton(
+                    padding: const EdgeInsets.only(top: 6),
+                    minimumSize: Size.zero,
                     onPressed: action!.$2,
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
-                    child: Text(action!.$1),
+                    child: Text(action!.$1, style: TextStyle(fontSize: 15, color: context.tint)),
                   ),
               ],
             ),
@@ -300,6 +241,3 @@ class NoticeCard extends StatelessWidget {
     );
   }
 }
-
-void _openFailed(BuildContext context) =>
-    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const FailedPage()));

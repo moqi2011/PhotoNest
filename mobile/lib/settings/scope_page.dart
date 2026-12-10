@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../common/group.dart';
@@ -43,19 +43,22 @@ class _ScopePageState extends ConsumerState<ScopePage> {
   @override
   Widget build(BuildContext context) {
     final albums = ref.watch(albumsProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('备份范围'),
-        actions: [TextButton(onPressed: _canSave ? _save : null, child: const Text('保存'))],
+    return CupertinoPageScaffold(
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text('备份范围'),
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: _canSave ? _save : null,
+          child: const Text('保存', style: TextStyle(fontWeight: FontWeight.w600)),
+        ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      child: ListView(
         children: [
-          SectionGroup(
+          Section(
             footer: _allPhotos ? '备份“最近项目”中的所有照片和视频，包括以后新拍的。' : '只备份所选相簿中的照片和视频；新拍的照片不在这些相簿里时不会备份。同一张照片在多个相簿中只备份一次。',
             children: [
-              _CheckRow(title: '全部照片', checked: _allPhotos, onTap: () => setState(() => _allPhotos = true)),
-              _CheckRow(
+              _CheckTile(title: '全部照片', checked: _allPhotos, onTap: () => setState(() => _allPhotos = true)),
+              _CheckTile(
                 title: '选择的相簿',
                 subtitle: _allPhotos ? null : (_selected.isEmpty ? '请至少选择一个相簿' : '已选择 ${_selected.length} 个'),
                 warning: _selected.isEmpty,
@@ -69,7 +72,7 @@ class _ScopePageState extends ConsumerState<ScopePage> {
               loading: () => [
                 const Padding(
                   padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: CupertinoActivityIndicator()),
                 ),
               ],
               error: (error, _) => [
@@ -78,22 +81,24 @@ class _ScopePageState extends ConsumerState<ScopePage> {
                   child: Text(errorText(error), textAlign: TextAlign.center),
                 ),
               ],
-              data: _albumGroups,
+              data: _albumSections,
             ),
+          const SizedBox(height: 24),
         ],
       ),
     );
   }
 
-  List<Widget> _albumGroups(List<AlbumInfo> albums) {
+  List<Widget> _albumSections(List<AlbumInfo> albums) {
     if (albums.isEmpty) {
-      return [const EmptyState(icon: Icons.photo_album_outlined, title: '没有相簿')];
+      return [const EmptyState(icon: CupertinoIcons.photo_on_rectangle, title: '没有相簿')];
     }
-    Widget group(String title, Iterable<AlbumInfo> items) => SectionGroup(
-      title: title,
+    Widget section(String header, Iterable<AlbumInfo> items) => Section(
+      header: header,
+      leadingWidth: 44 + 16, // 封面与间距
       children: [
         for (final album in items)
-          _AlbumRow(
+          _AlbumTile(
             album: album,
             checked: _selected.contains(album.id),
             onTap: () => setState(() {
@@ -104,12 +109,13 @@ class _ScopePageState extends ConsumerState<ScopePage> {
     );
     final user = albums.where((a) => !a.isSmart);
     final smart = albums.where((a) => a.isSmart);
-    return [if (user.isNotEmpty) group('我的相簿', user), if (smart.isNotEmpty) group('系统分类', smart)];
+    return [if (user.isNotEmpty) section('我的相簿', user), if (smart.isNotEmpty) section('系统分类', smart)];
   }
 }
 
-class _CheckRow extends StatelessWidget {
-  const _CheckRow({
+/// 单选的一行：选中时右侧是对勾（iOS 设置里的选择列表）
+class _CheckTile extends StatelessWidget {
+  const _CheckTile({
     required this.title,
     this.subtitle,
     this.warning = false,
@@ -127,36 +133,36 @@ class _CheckRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
+    return CupertinoListTile(
       title: Text(title),
       subtitle: subtitle == null
           ? null
-          : Text(subtitle!, style: warning ? TextStyle(color: Theme.of(context).colorScheme.error) : null),
-      trailing: checked ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary) : null,
-      selected: checked,
-      selectedColor: Theme.of(context).colorScheme.onSurface,
+          : Text(subtitle!, style: warning ? TextStyle(color: context.destructive) : null),
+      trailing: checked ? Icon(CupertinoIcons.checkmark_alt, color: context.tint) : null,
       onTap: onTap,
     );
   }
 }
 
-class _AlbumRow extends ConsumerWidget {
-  const _AlbumRow({required this.album, required this.checked, required this.onTap});
+class _AlbumTile extends StatelessWidget {
+  const _AlbumTile({required this.album, required this.checked, required this.onTap});
 
   final AlbumInfo album;
   final bool checked;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    return ListTile(
+  Widget build(BuildContext context) {
+    return CupertinoListTile(
+      leadingSize: 44,
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 14, 8),
       leading: _Cover(coverId: album.coverId, smart: album.isSmart),
       title: Text(album.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text('${album.count} 项'),
       trailing: Icon(
-        checked ? Icons.check_circle : Icons.circle_outlined,
-        color: checked ? scheme.primary : scheme.outlineVariant,
+        checked ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+        color: checked ? context.tint : context.tertiaryLabel,
+        size: 24,
       ),
       onTap: onTap,
     );
@@ -172,17 +178,20 @@ class _Cover extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
     final bytes = coverId == null ? null : ref.watch(thumbnailProvider(coverId!)).value;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(6),
       child: SizedBox.square(
         dimension: 44,
         child: bytes != null
             ? Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true)
             : ColoredBox(
-                color: scheme.surfaceContainerHighest,
-                child: Icon(smart ? Icons.folder_special_outlined : Icons.photo_album_outlined, color: scheme.outline),
+                color: context.resolve(CupertinoColors.tertiarySystemFill),
+                child: Icon(
+                  smart ? CupertinoIcons.star_fill : CupertinoIcons.photo,
+                  color: context.tertiaryLabel,
+                  size: 22,
+                ),
               ),
       ),
     );

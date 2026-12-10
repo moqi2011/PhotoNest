@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../common/group.dart';
@@ -15,25 +15,28 @@ class FailedPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final items = ref.watch(failedItemsProvider);
     final hasItems = items.value?.isNotEmpty ?? false;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('失败的项目'),
-        actions: [TextButton(onPressed: hasItems ? () => _retry(context, ref) : null, child: const Text('全部重试'))],
+    return CupertinoPageScaffold(
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text('失败的项目'),
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: hasItems ? () => _retry(context, ref) : null,
+          child: const Text('全部重试'),
+        ),
       ),
-      body: items.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+      child: items.when(
+        loading: () => const Center(child: CupertinoActivityIndicator()),
         error: (error, _) => Center(child: Text(errorText(error))),
         data: (items) {
           if (items.isEmpty) {
-            return const EmptyState(icon: Icons.check_circle_outline, title: '没有失败的项目', message: '所有照片都已备份或正在备份。');
+            return const EmptyState(icon: CupertinoIcons.checkmark_circle, title: '没有失败的项目', message: '所有照片都已备份或正在备份。');
           }
           final now = DateTime.now();
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              SectionGroup(
+              Section(
                 footer: '失败的项目会按间隔自动重试，间隔逐次变长；也可以立即重试全部。',
-                children: [for (final item in items) _FailedRow(item: item, now: now)],
+                children: [for (final item in items) _FailedTile(item: item, now: now)],
               ),
             ],
           );
@@ -43,39 +46,56 @@ class FailedPage extends ConsumerWidget {
   }
 
   Future<void> _retry(BuildContext context, WidgetRef ref) async {
-    final messenger = ScaffoldMessenger.of(context);
     try {
       final count = await ref.read(nativeProvider).backup.retryFailed();
-      messenger.showSnackBar(SnackBar(content: Text('已重新排队 $count 项，开始备份')));
+      if (context.mounted) showToast(context, '已重新排队 $count 项');
       ref.invalidate(failedItemsProvider);
     } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(errorText(error))));
+      if (context.mounted) showToast(context, errorText(error), icon: CupertinoIcons.xmark);
     }
   }
 }
 
-class _FailedRow extends StatelessWidget {
-  const _FailedRow({required this.item, required this.now});
+class _FailedTile extends StatelessWidget {
+  const _FailedTile({required this.item, required this.now});
 
   final FailedItem item;
   final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return ListTile(
-      leading: const Icon(Icons.error_outline, color: Colors.orange),
-      title: Text(item.title ?? item.localIdentifier, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Column(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (item.error != null) Text(item.error!),
-          const SizedBox(height: 2),
-          Text(retryText(item, now), style: muted),
+          Icon(
+            CupertinoIcons.exclamationmark_circle_fill,
+            color: context.resolve(CupertinoColors.systemOrange),
+            size: 22,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title ?? item.localIdentifier,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 17, color: context.label),
+                ),
+                if (item.error != null) ...[
+                  const SizedBox(height: 2),
+                  Text(item.error!, style: TextStyle(fontSize: 15, color: context.secondaryLabel)),
+                ],
+                const SizedBox(height: 2),
+                Text(retryText(item, now), style: TextStyle(fontSize: 13, color: context.secondaryLabel)),
+              ],
+            ),
+          ),
         ],
       ),
-      isThreeLine: item.error != null,
     );
   }
 }

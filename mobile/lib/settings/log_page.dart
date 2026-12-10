@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,58 +16,72 @@ class LogPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final log = ref.watch(_logProvider);
     final text = log.value ?? '';
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('诊断日志'),
-        actions: [
-          IconButton(tooltip: '刷新', icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(_logProvider)),
-          IconButton(
-            tooltip: '复制',
-            icon: const Icon(Icons.copy),
-            onPressed: text.isEmpty ? null : () => _copy(context, text),
-          ),
-          IconButton(
-            tooltip: '清空',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: text.isEmpty ? null : () => _clear(context, ref),
-          ),
-        ],
+    return CupertinoPageScaffold(
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text('诊断日志'),
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: () => _menu(context, ref, text),
+          child: const Icon(CupertinoIcons.ellipsis_circle, semanticLabel: '更多'),
+        ),
       ),
-      body: log.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+      child: log.when(
+        loading: () => const Center(child: CupertinoActivityIndicator()),
         error: (error, _) => Center(child: Text(errorText(error))),
         data: (text) => text.isEmpty
-            ? const EmptyState(icon: Icons.notes, title: '没有日志')
+            ? const EmptyState(icon: CupertinoIcons.doc_text, title: '没有日志')
             // reverse：打开时停在最新的一行（日志末尾）
-            : SingleChildScrollView(
-                reverse: true,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                child: SelectableText(text, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.4)),
+            : SafeArea(
+                child: SingleChildScrollView(
+                  reverse: true,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  // 可以长按选中一段复制
+                  child: SelectableRegion(
+                    selectionControls: cupertinoTextSelectionHandleControls,
+                    contextMenuBuilder: (context, state) => CupertinoAdaptiveTextSelectionToolbar.buttonItems(
+                      anchors: state.contextMenuAnchors,
+                      buttonItems: state.contextMenuButtonItems,
+                    ),
+                    child: Text(
+                      text,
+                      style: TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.4, color: context.label),
+                    ),
+                  ),
+                ),
               ),
       ),
     );
   }
 
-  Future<void> _copy(BuildContext context, String text) async {
-    await Clipboard.setData(ClipboardData(text: text));
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已复制到剪贴板')));
-    }
-  }
-
-  Future<void> _clear(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+  /// 右上角菜单：复制、刷新、清空
+  Future<void> _menu(BuildContext context, WidgetRef ref, String text) async {
+    final choice = await showCupertinoModalPopup<String>(
       context: context,
-      builder: (context) => AlertDialog.adaptive(
-        title: const Text('清空诊断日志？'),
+      builder: (context) => CupertinoActionSheet(
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('清空')),
+          if (text.isNotEmpty)
+            CupertinoActionSheetAction(onPressed: () => Navigator.pop(context, 'copy'), child: const Text('复制全部')),
+          CupertinoActionSheetAction(onPressed: () => Navigator.pop(context, 'refresh'), child: const Text('刷新')),
+          if (text.isNotEmpty)
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.pop(context, 'clear'),
+              child: const Text('清空日志'),
+            ),
         ],
+        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
       ),
     );
-    if (confirmed != true) return;
-    await ref.read(nativeProvider).diagnostics.clearLog();
-    ref.invalidate(_logProvider);
+    if (!context.mounted) return;
+    switch (choice) {
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: text));
+        if (context.mounted) showToast(context, '已复制');
+      case 'refresh':
+        ref.invalidate(_logProvider);
+      case 'clear':
+        await ref.read(nativeProvider).diagnostics.clearLog();
+        ref.invalidate(_logProvider);
+    }
   }
 }

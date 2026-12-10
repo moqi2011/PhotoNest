@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backup/backup_page.dart';
@@ -14,13 +14,14 @@ class PhotoNestApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return const CupertinoApp(
       title: 'PhotoNest',
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
-      locale: const Locale('zh', 'CN'),
-      home: const _Root(),
+      theme: appTheme,
+      locale: Locale('zh', 'CN'),
+      supportedLocales: [Locale('zh', 'CN')],
+      localizationsDelegates: GlobalCupertinoLocalizations.delegates,
+      home: _Root(),
     );
   }
 }
@@ -41,8 +42,8 @@ class _RootState extends ConsumerState<_Root> {
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     return session.when(
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (error, _) => Scaffold(body: Center(child: Text(errorText(error)))),
+      loading: () => const CupertinoPageScaffold(child: Center(child: CupertinoActivityIndicator())),
+      error: (error, _) => CupertinoPageScaffold(child: Center(child: Text(errorText(error)))),
       data: (session) {
         if (session == null) return LoginPage(initial: _last);
         _last = session;
@@ -52,36 +53,40 @@ class _RootState extends ConsumerState<_Root> {
   }
 }
 
-class _Home extends StatefulWidget {
+/// 三个标签页，各自有导航栈：进入下一级页面时标签栏还在（与 iOS 原生一致）
+class _Home extends StatelessWidget {
   const _Home();
 
   @override
-  State<_Home> createState() => _HomeState();
-}
-
-class _HomeState extends State<_Home> {
-  int _tab = 0;
-
-  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(index: _tab, children: const [BackupPage(), CloudPage(), SettingsPage()]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (index) => setState(() => _tab = index),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.cloud_upload_outlined),
-            selectedIcon: Icon(Icons.cloud_upload),
+    return CupertinoTabScaffold(
+      tabBar: CupertinoTabBar(
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(CupertinoIcons.cloud_upload),
+            activeIcon: Icon(CupertinoIcons.cloud_upload_fill),
             label: '备份',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.photo_library_outlined),
-            selectedIcon: Icon(Icons.photo_library),
+          BottomNavigationBarItem(
+            icon: Icon(CupertinoIcons.photo_on_rectangle),
+            activeIcon: Icon(CupertinoIcons.photo_fill_on_rectangle_fill),
             label: '云端',
           ),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: '设置'),
+          BottomNavigationBarItem(
+            icon: Icon(CupertinoIcons.gear),
+            activeIcon: Icon(CupertinoIcons.gear_solid),
+            label: '设置',
+          ),
         ],
+      ),
+      tabBuilder: (context, index) => CupertinoTabView(
+        // 下一级页面的返回按钮显示这个标题（“‹ 设置”）
+        defaultTitle: const ['备份', '云端', '设置'][index],
+        builder: (context) => switch (index) {
+          0 => const BackupPage(),
+          1 => const CloudPage(),
+          _ => const SettingsPage(),
+        },
       ),
     );
   }
