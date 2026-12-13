@@ -6,7 +6,8 @@ case "${1:-}" in
     # 迁移在 api 容器启动时执行（文档 05 第 4 节）；升级前的 pg_dump 在 M4 加入
     python manage.py migrate --noinput
     python manage.py collectstatic --noinput
-    exec gunicorn photonest.asgi:application \
+    # ASGI 下用连接池（见 settings/base.py）
+    DJANGO_DB_POOL=1 exec gunicorn photonest.asgi:application \
       --worker-class uvicorn_worker.UvicornWorker \
       --workers "${API_WORKERS:-3}" \
       --bind 0.0.0.0:8000 \

@@ -96,8 +96,19 @@ DATABASES = {
         default="postgres://photonest:photonest@localhost:5432/photonest",
     ),
 }
-DATABASES["default"]["CONN_MAX_AGE"] = 60
-DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+if env.bool("DJANGO_DB_POOL", default=False):
+    # ASGI（api 容器）：持久连接按线程保存、请求结束时关不掉，几天后会占满 PostgreSQL 的连接数，
+    # 改用 psycopg 的连接池（Django 要求此时 CONN_MAX_AGE 为 0）。每个进程最多 8 个连接
+    DATABASES["default"]["CONN_MAX_AGE"] = 0
+    DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {
+        "min_size": 1,
+        "max_size": 8,
+        "timeout": 10,
+    }
+else:
+    # Celery worker 等同步进程：保持连接 60 秒
+    DATABASES["default"]["CONN_MAX_AGE"] = 60
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
