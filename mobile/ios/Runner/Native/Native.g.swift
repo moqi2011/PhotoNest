@@ -1798,8 +1798,10 @@ protocol LibraryApi {
   /// 打开系统设置中本 App 的页面
   func openSettings() throws
   func albums() async throws -> [AlbumInfo]
-  /// 相簿封面，JPEG；本机没有时返回 null
+  /// 方形缩略图（相簿封面、网格），JPEG；本机没有时返回 null
   func thumbnail(localIdentifier: String, side: Int64) async throws -> FlutterStandardTypedData?
+  /// 大图：长边不超过 maxSide，不裁剪，JPEG；本机没有原图（在 iCloud）时返回 null
+  func image(localIdentifier: String, maxSide: Int64) async throws -> FlutterStandardTypedData?
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1880,7 +1882,7 @@ class LibraryApiSetup {
     } else {
       albumsChannel.setMessageHandler(nil)
     }
-    /// 相簿封面，JPEG；本机没有时返回 null
+    /// 方形缩略图（相簿封面、网格），JPEG；本机没有时返回 null
     let thumbnailChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.LibraryApi.thumbnail\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       thumbnailChannel.setMessageHandler { message, reply in
@@ -1898,6 +1900,25 @@ class LibraryApiSetup {
       }
     } else {
       thumbnailChannel.setMessageHandler(nil)
+    }
+    /// 大图：长边不超过 maxSide，不裁剪，JPEG；本机没有原图（在 iCloud）时返回 null
+    let imageChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.LibraryApi.image\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      imageChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let localIdentifierArg = args[0] as! String
+        let maxSideArg = args[1] as! Int64
+        Task { @MainActor in
+          do {
+            let result = try await api.image(localIdentifier: localIdentifierArg, maxSide: maxSideArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      imageChannel.setMessageHandler(nil)
     }
   }
 }

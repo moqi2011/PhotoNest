@@ -1,11 +1,10 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../backup/format.dart';
 import '../common/group.dart';
 import '../common/timeline_grid.dart';
 import '../common/theme.dart';
-import '../native/bridge.dart';
+import '../viewer/viewer_page.dart';
 import '../state.dart';
 
 /// 图库：服务端的全部照片按时间排列。总数与月份来自每月统计，内容按页顺序加载
@@ -45,7 +44,7 @@ class LibraryPage extends ConsumerWidget {
                   return bucket == null ? null : DateTime(bucket.year, bucket.month);
                 },
                 subtitle: '${state.total} 项',
-                onTap: showAssetInfo,
+                onTap: (context, index) => openViewer(context, const LibrarySource(), index),
               ),
       ),
     );
@@ -58,12 +57,3 @@ class LibraryPage extends ConsumerWidget {
     ],
   );
 }
-
-/// 点一张：拍摄时间（大图浏览以后实现）
-void showAssetInfo(BuildContext context, CloudAsset asset) => showCupertinoModalPopup<void>(
-  context: context,
-  builder: (context) => CupertinoActionSheet(
-    message: Text('拍摄于 ${formatTime(asset.takenAtMs)}'),
-    cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('好')),
-  ),
-);

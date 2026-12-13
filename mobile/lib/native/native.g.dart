@@ -1822,7 +1822,7 @@ class LibraryApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<AlbumInfo>();
   }
 
-  /// 相簿封面，JPEG；本机没有时返回 null
+  /// 方形缩略图（相簿封面、网格），JPEG；本机没有时返回 null
   Future<Uint8List?> thumbnail(String localIdentifier, int side) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.LibraryApi.thumbnail$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1831,6 +1831,24 @@ class LibraryApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[localIdentifier, side]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as Uint8List?;
+  }
+
+  /// 大图：长边不超过 maxSide，不裁剪，JPEG；本机没有原图（在 iCloud）时返回 null
+  Future<Uint8List?> image(String localIdentifier, int maxSide) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.LibraryApi.image$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[localIdentifier, maxSide]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,

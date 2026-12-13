@@ -441,9 +441,13 @@ abstract class LibraryApi {
   @async
   List<AlbumInfo> albums();
 
-  /// 相簿封面，JPEG；本机没有时返回 null
+  /// 方形缩略图（相簿封面、网格），JPEG；本机没有时返回 null
   @async
   Uint8List? thumbnail(String localIdentifier, int side);
+
+  /// 大图：长边不超过 maxSide，不裁剪，JPEG；本机没有原图（在 iCloud）时返回 null
+  @async
+  Uint8List? image(String localIdentifier, int maxSide);
 }
 
 // ---------------------------------------------------------------------------

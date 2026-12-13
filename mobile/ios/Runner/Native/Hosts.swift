@@ -315,6 +315,11 @@ final class LibraryHost: LibraryApi {
         let image = await PhotoKitLibrary.thumbnail(for: localIdentifier, side: CGFloat(side))
         return image?.jpegData(compressionQuality: 0.8).map { FlutterStandardTypedData(bytes: $0) }
     }
+
+    func image(localIdentifier: String, maxSide: Int64) async throws -> FlutterStandardTypedData? {
+        let image = await PhotoKitLibrary.image(for: localIdentifier, maxSide: CGFloat(maxSide))
+        return image?.jpegData(compressionQuality: 0.9).map { FlutterStandardTypedData(bytes: $0) }
+    }
 }
 
 final class DiagnosticsHost: DiagnosticsApi {

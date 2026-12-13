@@ -42,7 +42,8 @@ class TimelineGrid extends StatefulWidget {
   /// 月份下面的一行小字（如“227 项”“旅行 · 13 项”）
   final String subtitle;
 
-  final void Function(BuildContext context, CloudAsset asset) onTap;
+  /// 点第 index 张（新拍的在前）
+  final void Function(BuildContext context, int index) onTap;
 
   /// 上方左右的按钮（返回、添加）
   final Widget? leading;
@@ -180,7 +181,7 @@ class _TimelineGridState extends State<TimelineGrid> {
       return ColoredBox(color: context.resolve(CupertinoColors.systemGrey5));
     }
     return GestureDetector(
-      onTap: () => widget.onTap(context, asset),
+      onTap: () => widget.onTap(context, index),
       child: Stack(
         key: ValueKey(asset.id),
         fit: StackFit.expand,

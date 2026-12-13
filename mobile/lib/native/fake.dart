@@ -673,6 +673,10 @@ class FakeLibraryApi extends LibraryApi {
   @override
   Future<Uint8List?> thumbnail(String localIdentifier, int side) async =>
       _thumbnails.putIfAbsent(localIdentifier, () => fakeLandscape(localIdentifier.hashCode));
+
+  /// 大图与缩略图相同（模拟的风景图本来就小）
+  @override
+  Future<Uint8List?> image(String localIdentifier, int maxSide) => thumbnail(localIdentifier, maxSide);
 }
 
 class FakeDiagnosticsApi extends DiagnosticsApi {

@@ -163,12 +163,19 @@ void main() {
     await tester.pumpAndSettle();
     await openAlbums(tester);
     await tapText(tester, '孩子');
+    // 点开大图，从工具栏移出相册：移走后显示前一张，关闭后网格里也没有了
     await tester.tap(find.byKey(const ValueKey('asset-179')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('slide-asset-179')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('viewer-remove-from-album')));
     await tester.pumpAndSettle();
     await tapText(tester, '从相册移除');
     await tester.pump();
-    expect(find.byKey(const ValueKey('asset-179')), findsNothing);
+    expect(find.byKey(const ValueKey('slide-asset-178')), findsOneWidget);
     expect((await native.cloud.albumAssetIds('cloud/2')).length, 29);
+    await tester.tap(find.byKey(const ValueKey('viewer-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('asset-179')), findsNothing);
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
     // 还没传完的：不加入（取消上传）
@@ -223,6 +230,73 @@ void main() {
     await native.backup.backUp(['fake/240'], null);
     await tester.pumpAndSettle();
     expect(find.text('228 项'), findsOneWidget);
+  });
+
+  testWidgets('大图：点一张进入，往左滑看更新的、往右滑看更早的；下拉关闭', (tester) async {
+    await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asset-227')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('slide-asset-227')), findsOneWidget);
+    expect(find.byKey(const ValueKey('viewer-local')), findsOneWidget); // 本机有这张：用本机大图
+    final date = DateTime(2026, 12, 9, 18).subtract(const Duration(hours: 13 * 7));
+    expect(find.text('${date.year}年${date.month}月${date.day}日'), findsOneWidget);
+
+    await tester.fling(find.byKey(const ValueKey('viewer-pages')), const Offset(-400, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('slide-asset-228')), findsOneWidget);
+    await tester.fling(find.byKey(const ValueKey('viewer-pages')), const Offset(400, 0), 1500);
+    await tester.pumpAndSettle();
+    await tester.fling(find.byKey(const ValueKey('viewer-pages')), const Offset(400, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('slide-asset-226')), findsOneWidget);
+
+    // 双击放大：放大时不能翻页；再双击还原
+    ScrollPhysics? physics() => tester.widget<PageView>(find.byKey(const ValueKey('viewer-pages'))).physics;
+    final center = tester.getCenter(find.byKey(const ValueKey('viewer-pages')));
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(physics(), isA<NeverScrollableScrollPhysics>());
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(physics(), isA<PageScrollPhysics>());
+
+    // 点一下隐藏上下两栏，再点显示
+    await tester.tapAt(tester.getCenter(find.byKey(const ValueKey('viewer-pages'))));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      tester
+          .widget<IgnorePointer>(
+            find.ancestor(of: find.byKey(const ValueKey('viewer-close')), matching: find.byType(IgnorePointer)).first,
+          )
+          .ignoring,
+      isTrue,
+    );
+    await tester.tapAt(tester.getCenter(find.byKey(const ValueKey('viewer-pages'))));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.drag(find.byKey(const ValueKey('viewer-pages')), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('viewer-pages')), findsNothing);
+    expect(find.byKey(const ValueKey('asset-227')), findsOneWidget);
+  });
+
+  testWidgets('大图：翻到还没加载的页时先占位，再加载', (tester) async {
+    await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asset-228')));
+    await tester.pumpAndSettle();
+    // 第一页只有最新的 60 张；直接翻到第 70 张（新拍的在前：228…224、222… → asset-157）
+    final pages = tester.widget<PageView>(find.byKey(const ValueKey('viewer-pages'))).controller!;
+    pages.jumpToPage(227 - 1 - 70);
+    await tester.pump();
+    expect(find.byType(CupertinoActivityIndicator), findsWidgets);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('slide-asset-157')), findsOneWidget);
   });
 
   testWidgets('设置：修改开关交给原生保存；退出登录回到登录页', (tester) async {

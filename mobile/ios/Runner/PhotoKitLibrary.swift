@@ -117,6 +117,27 @@ struct PhotoKitLibrary: PhotoLibrary {
         }
     }
 
+    /// 大图：长边不超过 maxSide，不裁剪；本机没有原图时不从 iCloud 下载（大图改用服务端的）
+    static func image(for localIdentifier: String, maxSide: CGFloat) async -> UIImage? {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject else {
+            return nil
+        }
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .exact
+        options.isNetworkAccessAllowed = false
+        let size = CGSize(width: maxSide, height: maxSide)
+        return await withCheckedContinuation { continuation in
+            PHImageManager.default().requestImage(
+                for: asset, targetSize: size, contentMode: .aspectFit, options: options
+            ) { image, info in
+                // 本机只有低清版本（原图在 iCloud）时 degraded，当作没有
+                let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                continuation.resume(returning: degraded ? nil : image)
+            }
+        }
+    }
+
     func cloudIdentifiers(for localIdentifiers: [String]) async -> [String: String] {
         guard !localIdentifiers.isEmpty else { return [:] }
         var result: [String: String] = [:]

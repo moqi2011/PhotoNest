@@ -107,6 +107,16 @@ final thumbnailProvider = FutureProvider.autoDispose.family<Uint8List?, String>(
   return ref.watch(nativeProvider).library.thumbnail(localIdentifier, 240);
 });
 
+/// 本机照片的大图（长边 2048，JPEG），本机没有原图时 null。大图浏览用，离开后保留 10 秒（来回翻页不重复读取）
+final localImageProvider = FutureProvider.autoDispose.family<Uint8List?, String>((ref, localIdentifier) {
+  final link = ref.keepAlive();
+  Timer? timer;
+  ref.onCancel(() => timer = Timer(const Duration(seconds: 10), link.close));
+  ref.onResume(() => timer?.cancel());
+  ref.onDispose(() => timer?.cancel());
+  return ref.watch(nativeProvider).library.image(localIdentifier, 2048);
+});
+
 /// 相册网格每页的项目数
 const gridPageSize = 120;
 

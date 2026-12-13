@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../backup/format.dart';
@@ -12,9 +11,10 @@ import '../state.dart';
 import 'add_photos_sheet.dart';
 import '../common/timeline_grid.dart';
 import 'tiles.dart';
+import '../viewer/viewer_page.dart';
 
 /// 一个云端相册：与图库相同的时间线（新拍的在最下面），最下面是正要加入、还没传完的本机照片（带上传状态）。
-/// 右上角 ＋ 从底部上拉选择本机照片添加；点一张可以移出相册（还没传完的可以取消）。
+/// 右上角 ＋ 从底部上拉选择本机照片添加；点一张看大图（可以移出相册），还没传完的点开可以取消。
 class AlbumPage extends ConsumerWidget {
   const AlbumPage({super.key, required this.albumId, required this.title});
 
@@ -51,8 +51,7 @@ class AlbumPage extends ConsumerWidget {
     // 已加入相册的不再显示为“正在加入”
     final shown = {for (final a in items) a.id};
     final uploading = pending.where((p) => p.serverAssetId == null || !shown.contains(p.serverAssetId)).toList();
-    // 还有没加载的页时，总数以相册的数量为准
-    final count = state?.nextCursor == null ? items.length : (albumCount ?? 0).clamp(items.length, 1 << 30);
+    final count = state == null ? 0 : albumItemCount(state, albumCount);
     final back = CupertinoNavigationBarBackButton(onPressed: () => Navigator.maybePop(context));
     final add = CupertinoButton(
       key: const ValueKey('add-photos'),
@@ -91,7 +90,7 @@ class AlbumPage extends ConsumerWidget {
           onNeed: (_) => ref.read(albumAssetsProvider(albumId).notifier).loadMore(),
           dateAt: (i) => i < items.length ? DateTime.fromMillisecondsSinceEpoch(items[i].takenAtMs) : null,
           subtitle: [title, '$count 项', if (uploading.isNotEmpty) '正在加入 ${uploading.length} 项'].join(' · '),
-          onTap: (context, asset) => _removeSheet(context, ref, asset),
+          onTap: (context, index) => openViewer(context, AlbumSource(albumId), index),
           leading: back,
           trailing: add,
           pendingCount: uploading.length,
@@ -99,35 +98,6 @@ class AlbumPage extends ConsumerWidget {
         ),
       },
     );
-  }
-
-  /// 点一张：拍摄时间，可以移出相册
-  Future<void> _removeSheet(BuildContext context, WidgetRef ref, CloudAsset asset) async {
-    unawaited(HapticFeedback.selectionClick());
-    final remove = await showCupertinoModalPopup<bool>(
-      context: context,
-      builder: (context) => CupertinoActionSheet(
-        message: Text('拍摄于 ${formatTime(asset.takenAtMs)}'),
-        actions: [
-          CupertinoActionSheetAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('从相册移除'),
-          ),
-        ],
-        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-      ),
-    );
-    if (remove != true) return;
-    try {
-      await ref.read(nativeProvider).cloud.removeAssets(albumId, [asset.id]);
-      ref.read(albumAssetsProvider(albumId).notifier).removeLocally({asset.id});
-      ref.read(albumMembersProvider(albumId).notifier).remove([asset.id]);
-      ref.invalidate(cloudAlbumsProvider);
-      if (context.mounted) showToast(context, '已从相册移除，照片仍在服务器上', icon: CupertinoIcons.minus_circle);
-    } catch (error) {
-      if (context.mounted) showToast(context, '移除失败：${errorText(error)}', icon: CupertinoIcons.xmark);
-    }
   }
 }
 
