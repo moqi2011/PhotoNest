@@ -93,7 +93,7 @@ final class RandomLibrary: PhotoLibrary {
     let run = UUID().uuidString
     let exports = Locked(0)
 
-    func items() async throws -> [LibraryItem] {
+    func items(scope: BackupScope) async throws -> [LibraryItem] {
         [
             LibraryItem(
                 localIdentifier: "photo-\(run)", mediaType: "photo", createdAt: Date(), modificationDate: nil,

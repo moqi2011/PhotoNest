@@ -106,7 +106,8 @@ final class BackupHost: BackupApi {
         let store = AppServices.shared.store
         let total = (try? store.count()) ?? 0
         let rows = (try? store.page(offset: Int(offset), limit: Int(limit))) ?? []
-        return GridPage(total: Int64(total), items: rows.map(GridItem.init))
+        let auto = AppServices.shared.settings.value.autoBackup
+        return GridPage(total: Int64(total), items: rows.map { GridItem($0, autoBackup: auto) })
     }
 
     func backUp(ids: [String], albumId: String?) async throws -> Int64 {
@@ -118,7 +119,8 @@ final class BackupHost: BackupApi {
     }
 
     func albumPending(albumId: String) async throws -> [GridItem] {
-        ((try? AppServices.shared.store.pendingItems(albumID: albumId)) ?? []).map(GridItem.init)
+        let auto = AppServices.shared.settings.value.autoBackup
+        return ((try? AppServices.shared.store.pendingItems(albumID: albumId)) ?? []).map { GridItem($0, autoBackup: auto) }
     }
 }
 
@@ -234,10 +236,11 @@ extension CloudAlbum {
 }
 
 extension GridItem {
-    init(_ item: BackupItem) {
+    /// `autoBackup`：开着自动备份时范围内没传的显示为“等待上传”
+    init(_ item: BackupItem, autoBackup: Bool) {
         let state: ItemBackupState
         switch item.state {
-        case .pending: state = item.queued ? .queued : .notSelected
+        case .pending: state = item.isSelected(autoBackup: autoBackup) ? .queued : .notSelected
         case .checking, .exporting, .uploading: state = .inFlight
         case .done: state = .done
         case .failed: state = .failed

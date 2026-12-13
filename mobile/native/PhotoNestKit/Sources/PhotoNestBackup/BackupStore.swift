@@ -14,10 +14,12 @@ public struct LibraryItem: Sendable, Equatable {
     public var isFavorite: Bool
     /// 服务端的 subtype 取值（live、screenshot、hdr…）
     public var subtypes: [String]
+    /// 在自动备份的范围内
+    public var inScope: Bool
 
     public init(
         localIdentifier: String, mediaType: String, createdAt: Date?, modificationDate: Date?,
-        isFavorite: Bool = false, subtypes: [String] = []
+        isFavorite: Bool = false, subtypes: [String] = [], inScope: Bool = true
     ) {
         self.localIdentifier = localIdentifier
         self.mediaType = mediaType
@@ -25,6 +27,7 @@ public struct LibraryItem: Sendable, Equatable {
         self.modificationDate = modificationDate
         self.isFavorite = isFavorite
         self.subtypes = subtypes
+        self.inScope = inScope
     }
 }
 
@@ -53,8 +56,10 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
     public var title: String?
     /// 原始文件总大小，导出后才知道
     public var size: Int64?
-    /// 用户选了要备份。没选的只核对服务端是否已有（L2，不导出、不上传）
+    /// 手动选了要备份（加入相册）。没选、也不在自动备份范围内的只核对服务端是否已有（L2，不导出、不上传）
     public var queued: Bool
+    /// 在自动备份的范围内（每次扫描时更新）；开着自动备份时与 queued 一样会上传
+    public var inScope: Bool
     /// 备份完成后要加入的云端相册（逗号分隔的 ID），加入后移到 joinedAlbumIDs
     public var albumIDs: String
     /// 本机加入过的云端相册（逗号分隔）；在 Web 端加入的由 App 向服务端查询
@@ -75,6 +80,7 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
         state = .pending
         failures = 0
         queued = false
+        inScope = item.inScope
         albumIDs = ""
         joinedAlbumIDs = ""
         priority = 0
@@ -85,6 +91,9 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
     public var subtypeList: [String] { subtypes.split(separator: ",").map(String.init) }
     public var albumIDList: [String] { albumIDs.split(separator: ",").map(String.init) }
     public var joinedAlbumIDList: [String] { joinedAlbumIDs.split(separator: ",").map(String.init) }
+
+    /// 要上传：手动选的，或开着自动备份时在范围内的
+    public func isSelected(autoBackup: Bool) -> Bool { queued || (autoBackup && inScope) }
 
     var record: LocalAssetRecord {
         get {
@@ -101,19 +110,19 @@ public struct BackupItem: Codable, Sendable, Equatable, FetchableRecord, Persist
     }
 }
 
-/// 各状态的数量。total 是相册中的全部；pending、failed 只算选了要备份的
+/// 各状态的数量。total 是相册中的全部；pending 只算要上传的（手动选的，或自动备份范围内的）
 public struct BackupSummary: Sendable, Equatable {
     public var total = 0
     /// 服务端已有（本机上传的，或核对发现已有的）
     public var done = 0
     public var skipped = 0
-    /// 选了要备份、等待上传
+    /// 要上传、等待上传
     public var pending = 0
     public var inFlight = 0
     public var failed = 0
     /// 没选、服务端也没有的
     public var notSelected = 0
-    /// 选了要备份的（含已完成的），算进度用
+    /// 要上传的（含已完成的），算进度用
     public var selected = 0
     /// 已备份的原始文件大小（只统计本机上传或导出过的）
     public var doneBytes: Int64 = 0
@@ -186,6 +195,12 @@ public final class BackupStore: Sendable {
                 sql: "UPDATE backup_item SET queued = 1 WHERE state IN ('checking', 'exporting', 'uploading', 'failed')")
             try db.create(index: "backup_item_createdAt", on: BackupItem.databaseTableName, columns: ["createdAt"])
         }
+        // v3：恢复按范围自动备份，与手动加入相册并存。扫描改为列出全部照片，记下哪些在范围内（下次扫描时写入）
+        migrator.registerMigration("v3") { db in
+            try db.alter(table: BackupItem.databaseTableName) { t in
+                t.add(column: "inScope", .boolean).notNull().defaults(to: false)
+            }
+        }
         return migrator
     }
 
@@ -216,7 +231,9 @@ public final class BackupStore: Sendable {
                 let subtypes = item.subtypes.joined(separator: ",")
                 if stored.isFavorite != item.isFavorite || stored.mediaType != item.mediaType
                     || stored.subtypes != subtypes || stored.createdAt != item.createdAt
+                    || stored.inScope != item.inScope
                 {
+                    stored.inScope = item.inScope
                     stored.isFavorite = item.isFavorite
                     stored.mediaType = item.mediaType
                     stored.subtypes = subtypes
@@ -236,11 +253,16 @@ public final class BackupStore: Sendable {
         }
     }
 
-    /// 等待上传的记录：选了要备份的 pending，以及到了重试时间的 failed。后选的在前，其次新拍的优先。
-    public func due(limit: Int, now: Date) throws -> [BackupItem] {
+    /// 要上传（手动选的；`autoBackup` 时还有范围内的）这一条件的 SQL
+    private static func selected(autoBackup: Bool) -> SQLExpression {
+        autoBackup ? (Column("queued") == true || Column("inScope") == true) : (Column("queued") == true)
+    }
+
+    /// 等待上传的记录：要上传的 pending，以及到了重试时间的 failed。手动选的在前（后选的更前），其次新拍的优先。
+    public func due(limit: Int, now: Date, autoBackup: Bool = false) throws -> [BackupItem] {
         try database.read { db in
             try BackupItem
-                .filter(Column("queued") == true)
+                .filter(Self.selected(autoBackup: autoBackup))
                 .filter(
                     Column("state") == BackupState.pending
                         || (Column("state") == BackupState.failed && Column("retryAt") != nil
@@ -319,20 +341,24 @@ public final class BackupStore: Sendable {
         }
     }
 
-    public func summary() throws -> BackupSummary {
+    public func summary(autoBackup: Bool = false) throws -> BackupSummary {
         try database.read { db in
             var summary = BackupSummary()
             let rows = try Row.fetchAll(
-                db, sql: "SELECT state, queued, COUNT(*) AS n FROM backup_item GROUP BY state, queued")
+                db,
+                sql: """
+                    SELECT state, (queued OR (? AND inScope)) AS selected, COUNT(*) AS n
+                    FROM backup_item GROUP BY state, selected
+                    """, arguments: [autoBackup])
             for row in rows {
                 let count: Int = row["n"]
-                let queued: Bool = row["queued"]
+                let selected: Bool = row["selected"]
                 summary.total += count
-                if queued { summary.selected += count }
+                if selected { summary.selected += count }
                 switch BackupState(rawValue: row["state"]) {
                 case .done: summary.done += count
                 case .skipped: summary.skipped += count
-                case .pending: if queued { summary.pending += count } else { summary.notSelected += count }
+                case .pending: if selected { summary.pending += count } else { summary.notSelected += count }
                 case .failed: summary.failed += count
                 case .checking, .exporting, .uploading: summary.inFlight += count
                 case nil: break
@@ -346,11 +372,12 @@ public final class BackupStore: Sendable {
 
     // MARK: - 核对没选的照片（L2）
 
-    /// 没选、还没核对过的照片，新拍的优先
-    public func unchecked(limit: Int) throws -> [BackupItem] {
+    /// 不上传、还没核对过的照片，新拍的优先
+    public func unchecked(limit: Int, autoBackup: Bool = false) throws -> [BackupItem] {
         try database.read { db in
             try BackupItem
-                .filter(Column("queued") == false && Column("checked") == false && Column("state") == BackupState.pending)
+                .filter(!Self.selected(autoBackup: autoBackup))
+                .filter(Column("checked") == false && Column("state") == BackupState.pending)
                 .order(Column("createdAt").desc).limit(limit).fetchAll(db)
         }
     }
@@ -412,6 +439,7 @@ public final class BackupStore: Sendable {
     }
 
     /// 取消备份：还没开始上传的不再上传，也不再加入相册；正在上传的让它传完。返回取消的数量。
+    /// 开着自动备份时范围内的照片仍会自动上传，只是不再加入相册。
     /// 备份引擎这一批中正在核对、等待导出的（checking、exporting）只去掉“已选”，由引擎在导出前放回 pending。
     @discardableResult
     public func unqueue(_ localIdentifiers: [String], now: Date) throws -> Int {

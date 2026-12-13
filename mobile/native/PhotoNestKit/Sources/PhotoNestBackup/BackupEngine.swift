@@ -44,8 +44,8 @@ public struct ExportedAsset: Sendable, Equatable {
 
 /// 相册（PhotoKit 的抽象）。App 中是 PhotoKitLibrary，测试中是模拟实现。
 public protocol PhotoLibrary: Sendable {
-    /// 完整扫描
-    func items() async throws -> [LibraryItem]
+    /// 完整扫描：相册中的全部照片，`inScope` 标出在自动备份范围内的
+    func items(scope: BackupScope) async throws -> [LibraryItem]
     /// L2 云标识（取不到的不出现在结果中）
     func cloudIdentifiers(for localIdentifiers: [String]) async -> [String: String]
     /// 导出原始资源到 `directory`（必要时从 iCloud 下载），并计算 SHA-256
@@ -63,8 +63,9 @@ public struct BackupLimits: Sendable {
     public init() {}
 }
 
-/// 备份引擎（文档 03 第 2 节）：扫描相册 → 没选的照片只按 L2 云标识核对 → 选了要备份的：L1 跳过 → 批量查询 L2 →
-/// 导出并计算哈希 → 查询 L3 哈希 → 创建上传会话，交给 UploadCoordinator 上传 → 完成的加入目标相册。
+/// 备份引擎（文档 03 第 2 节）：扫描相册 → 不上传的照片只按 L2 云标识核对 → 要上传的（手动加入相册的，开着自动备份时
+/// 还有备份范围内的）：L1 跳过 → 批量查询 L2 → 导出并计算哈希 → 查询 L3 哈希 → 创建上传会话，交给 UploadCoordinator
+/// 上传 → 完成的加入目标相册。
 ///
 /// 一次 `run()` 处理完所有到期的记录就返回；上传由系统在后台继续。
 public actor BackupEngine {
@@ -97,6 +98,8 @@ public actor BackupEngine {
     private let log: EventLog
     private let limits: BackupLimits
     private let server: @Sendable () async -> (any BackupServer)?
+    /// 当前设置（自动备份开关与范围），每一轮开始时读取
+    private let settings: @Sendable () -> BackupSettings
     /// 返回暂停原因（仅 Wi-Fi、低电量等），nil 表示可以继续
     private let pauseReason: @Sendable () async -> String?
     private let clock: @Sendable () -> Date
@@ -105,9 +108,11 @@ public actor BackupEngine {
     public init(
         library: any PhotoLibrary, store: BackupStore, coordinator: UploadCoordinator, exportDirectory: URL,
         log: EventLog, limits: BackupLimits = BackupLimits(), clock: @escaping @Sendable () -> Date = Date.init,
+        settings: @escaping @Sendable () -> BackupSettings = { BackupSettings.manualOnly },
         pauseReason: @escaping @Sendable () async -> String? = { nil },
         server: @escaping @Sendable () async -> (any BackupServer)?
     ) {
+        self.settings = settings
         self.library = library
         self.store = store
         self.coordinator = coordinator
@@ -156,8 +161,10 @@ public actor BackupEngine {
             let active = Set(await coordinator.activeUploads().map(\.id))
             try store.recoverInterrupted(activeUploadIDs: active, now: clock())
 
+            let settings = self.settings()
+            let auto = settings.autoBackup
             status.phase = .scanning
-            let scan = try store.applyScan(try await library.items(), now: clock())
+            let scan = try store.applyScan(try await library.items(scope: settings.scope), now: clock())
             status.lastScan = scan
             await log.write("扫描相册：新增 \(scan.added)，修改 \(scan.modified)，移除 \(scan.removed)")
 
@@ -170,7 +177,7 @@ public actor BackupEngine {
             // 上一轮之后（可能在后台）传完的，先加入相册
             try await syncAlbums(server)
             status.phase = .checking
-            try await checkUnselected(server)
+            try await checkUnselected(server, autoBackup: auto)
 
             while !Task.isCancelled {
                 if let reason = await pauseReason() {
@@ -178,12 +185,12 @@ public actor BackupEngine {
                     await log.write("暂停备份：\(reason)")
                     return
                 }
-                let batch = try store.due(limit: limits.batchSize, now: clock())
+                let batch = try store.due(limit: limits.batchSize, now: clock(), autoBackup: auto)
                 if batch.isEmpty { break }
-                try await process(batch, server: server)
+                try await process(batch, server: server, autoBackup: auto)
             }
             try await syncAlbums(server)
-            let summary = try store.summary()
+            let summary = try store.summary(autoBackup: auto)
             await log.write("本轮结束：已备份 \(summary.done)，剩余 \(summary.remaining)，失败 \(summary.failed)")
         } catch {
             status.lastError = error.localizedDescription
@@ -191,10 +198,10 @@ public actor BackupEngine {
         }
     }
 
-    /// 没选的照片只按云标识（L2）核对服务端是否已有，让相册网格显示哪些已经备份过；不导出、不算哈希
-    private func checkUnselected(_ server: any BackupServer) async throws {
+    /// 不上传的照片只按云标识（L2）核对服务端是否已有，让相册网格显示哪些已经备份过；不导出、不算哈希
+    private func checkUnselected(_ server: any BackupServer, autoBackup: Bool) async throws {
         while !Task.isCancelled {
-            let batch = try store.unchecked(limit: 500)
+            let batch = try store.unchecked(limit: 500, autoBackup: autoBackup)
             if batch.isEmpty { return }
             let clouds = await library.cloudIdentifiers(
                 for: batch.filter { $0.cloudIdentifier == nil }.map(\.localIdentifier))
@@ -247,7 +254,7 @@ public actor BackupEngine {
         }
     }
 
-    private func process(_ batch: [BackupItem], server: any BackupServer) async throws {
+    private func process(_ batch: [BackupItem], server: any BackupServer, autoBackup: Bool) async throws {
         status.phase = .checking
         let now = clock()
         for item in batch {
@@ -302,7 +309,7 @@ public actor BackupEngine {
             await coordinator.waitForCapacity(maxBytes: limits.maxTemporaryBytes, maxUploads: limits.maxUploads)
             if Task.isCancelled { return }
             // 等待期间用户取消了备份
-            guard try store.item(item.localIdentifier)?.queued == true else {
+            guard try store.item(item.localIdentifier)?.isSelected(autoBackup: autoBackup) == true else {
                 try store.apply(.interrupted, to: item.localIdentifier, now: clock())
                 continue
             }

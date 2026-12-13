@@ -9,8 +9,6 @@ import UniformTypeIdentifiers
 /// 备份引擎用的相册（PhotoKit 实现）。PhotoKit 对象只在方法内部使用，对外只交出值类型。
 struct PhotoKitLibrary: PhotoLibrary {
     let log: EventLog
-    /// 当前的备份范围（每次扫描时读取，设置改了下次扫描生效）
-    let scope: @Sendable () -> BackupScope
 
     static func authorizationStatus() -> PHAuthorizationStatus {
         PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -22,31 +20,28 @@ struct PhotoKitLibrary: PhotoLibrary {
 
     // MARK: - 扫描
 
+    /// 列出全部照片（手动加入相册时可以选范围外的），标出在自动备份范围内的。
     // 写全模块名：Runner 里还能看到另一个同名的 LibraryItem（Xcode 报 ambiguous for type lookup）
-    func items() async throws -> [PhotoNestBackup.LibraryItem] {
-        let scope = scope()
-        var items: [PhotoNestBackup.LibraryItem] = []
-        var seen = Set<String>()
-        func collect(_ result: PHFetchResult<PHAsset>) {
-            result.enumerateObjects { asset, _, _ in
-                guard asset.mediaType == .image || asset.mediaType == .video,
-                    seen.insert(asset.localIdentifier).inserted
-                else { return }
-                items.append(
-                    PhotoNestBackup.LibraryItem(
-                        localIdentifier: asset.localIdentifier, mediaType: Self.mediaType(of: asset),
-                        createdAt: asset.creationDate, modificationDate: asset.modificationDate,
-                        isFavorite: asset.isFavorite, subtypes: Self.subtypes(of: asset)))
-            }
-        }
-        if scope.allPhotos {
-            collect(PHAsset.fetchAssets(with: Self.assetOptions()))
-        } else if !scope.albumIDs.isEmpty {
-            // 一张照片在多个选中的相簿里只算一次；已删除的相簿取不到，直接跳过
+    func items(scope: BackupScope) async throws -> [PhotoNestBackup.LibraryItem] {
+        // 范围是相簿时，先收集选中相簿里的照片；一张照片在多个相簿里只算一次，已删除的相簿取不到，直接跳过
+        var inScope = Set<String>()
+        if !scope.allPhotos, !scope.albumIDs.isEmpty {
             let collections = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: scope.albumIDs, options: nil)
             collections.enumerateObjects { collection, _, _ in
-                collect(PHAsset.fetchAssets(in: collection, options: Self.assetOptions()))
+                PHAsset.fetchAssets(in: collection, options: Self.assetOptions()).enumerateObjects { asset, _, _ in
+                    inScope.insert(asset.localIdentifier)
+                }
             }
+        }
+        var items: [PhotoNestBackup.LibraryItem] = []
+        PHAsset.fetchAssets(with: Self.assetOptions()).enumerateObjects { asset, _, _ in
+            guard asset.mediaType == .image || asset.mediaType == .video else { return }
+            items.append(
+                PhotoNestBackup.LibraryItem(
+                    localIdentifier: asset.localIdentifier, mediaType: Self.mediaType(of: asset),
+                    createdAt: asset.creationDate, modificationDate: asset.modificationDate,
+                    isFavorite: asset.isFavorite, subtypes: Self.subtypes(of: asset),
+                    inScope: scope.allPhotos || inScope.contains(asset.localIdentifier)))
         }
         return items
     }

@@ -43,14 +43,16 @@ class SettingsPage extends ConsumerWidget {
         if (settings != null)
           Section(
             header: '备份',
-            footer: '在备份页选好照片和目标相册后，照片在后台上传；打开 App 时也会继续上传没传完的，并核对哪些照片服务器上已有。“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。',
+            footer: settings.autoBackup
+                ? '备份范围内的照片（包括以后新拍的）会自动上传。范围外的照片也可以在相册中手动添加，添加时上传。“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。'
+                : '只上传在相册中手动添加的照片。打开 App 时会继续上传没传完的，并核对哪些照片服务器上已有。“仅在 Wi-Fi 下备份”关闭后会使用蜂窝数据。',
             children: [
-              _ScopeTile(scope: settings.scope),
               SwitchTile(
-                title: '打开 App 时继续备份',
+                title: '自动备份',
                 value: settings.autoBackup,
                 onChanged: (v) => controller.change((s) => s.autoBackup = v),
               ),
+              if (settings.autoBackup) _ScopeTile(scope: settings.scope),
               SwitchTile(
                 title: '仅在 Wi-Fi 下备份',
                 value: settings.wifiOnly,

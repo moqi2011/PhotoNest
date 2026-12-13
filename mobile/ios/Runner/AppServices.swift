@@ -42,8 +42,9 @@ final class AppServices: Sendable {
             book: UploadBook(fileURL: directory.appendingPathComponent("uploads.json")), store: store, log: log,
             scheduler: uploader, server: { await connections.current() as (any BackupServer)? })
         let engine = BackupEngine(
-            library: PhotoKitLibrary(log: log, scope: { settings.value.scope }), store: store, coordinator: coordinator,
+            library: PhotoKitLibrary(log: log), store: store, coordinator: coordinator,
             exportDirectory: directory.appendingPathComponent("exports", isDirectory: true), log: log,
+            settings: { settings.value },
             pauseReason: { await Self.pauseReason(settings: settings.value, network: network) },
             server: { await connections.current() as (any BackupServer)? })
         uploader.configure(allowsCellular: !settings.value.wifiOnly) { tag, status, error, body in

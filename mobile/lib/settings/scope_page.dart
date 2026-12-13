@@ -6,7 +6,8 @@ import '../common/theme.dart';
 import '../native/bridge.dart';
 import '../state.dart';
 
-/// 备份范围（B-2）：全部照片，或勾选的相簿（用户建的相簿与个人收藏、截屏等系统分类）。
+/// 自动备份的范围（B-2）：全部照片，或勾选的相簿（用户建的相簿与个人收藏、截屏等系统分类）。
+/// 范围外的照片仍可在相册中手动添加。
 ///
 /// 改动先留在页面里，点“保存”才交给原生：原生在范围改变时会按新范围重新扫描，不能每点一下就重来一次。
 class ScopePage extends ConsumerStatefulWidget {
@@ -55,7 +56,9 @@ class _ScopePageState extends ConsumerState<ScopePage> {
       child: ListView(
         children: [
           Section(
-            footer: _allPhotos ? '备份“最近项目”中的所有照片和视频，包括以后新拍的。' : '只备份所选相簿中的照片和视频；新拍的照片不在这些相簿里时不会备份。同一张照片在多个相簿中只备份一次。',
+            footer: _allPhotos
+                ? '自动备份“最近项目”中的所有照片和视频，包括以后新拍的。'
+                : '只自动备份所选相簿中的照片和视频；新拍的照片不在这些相簿里时不会自动备份，但仍可在相册中手动添加。同一张照片在多个相簿中只备份一次。',
             children: [
               _CheckTile(title: '全部照片', checked: _allPhotos, onTap: () => setState(() => _allPhotos = true)),
               _CheckTile(

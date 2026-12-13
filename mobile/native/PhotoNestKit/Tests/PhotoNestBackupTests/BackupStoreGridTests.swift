@@ -107,7 +107,7 @@ struct BackupStoreGridTests {
         #expect(try store.localIdentifiers(forAssetIDs: ["s-c", "x"]) == ["s-c": "c"])
     }
 
-    @Test("旧版本（v1）的数据库升级后记录保留，失败的仍算选中")
+    @Test("旧版本（v1）的数据库升级后记录保留，失败的仍算选中；是否在备份范围内由下次扫描写入")
     func migratesFromV1() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("v1-\(UUID().uuidString).sqlite")
         defer { try? FileManager.default.removeItem(at: path) }
@@ -135,5 +135,11 @@ struct BackupStoreGridTests {
         #expect(item.state == .done)
         #expect(item.queued == false)
         #expect(try store.item("failed")?.queued == true)  // 失败的仍在要备份的列表中
+        #expect(item.inScope == false)
+
+        try store.applyScan(
+            [LibraryItem(localIdentifier: "old", mediaType: "photo", createdAt: nil, modificationDate: nil, inScope: true)],
+            now: now)
+        #expect(try store.item("old")?.inScope == true)
     }
 }

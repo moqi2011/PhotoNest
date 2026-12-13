@@ -50,7 +50,8 @@ final class AppController {
 
     // MARK: - 生命周期
 
-    /// 回到前台（包括启动）：权限可能在系统设置中改了；重新选地址（在家用内网，出门用外网）；按设置自动开始备份
+    /// 回到前台（包括启动）：权限可能在系统设置中改了；重新选地址（在家用内网，出门用外网）；开始一轮备份
+    /// （开着自动备份时上传范围内的新照片；都会继续上传手动加入相册的、核对哪些已在服务端）
     private func becameActive() {
         let log = services.log
         Task { await log.write("回到前台") }
@@ -60,7 +61,7 @@ final class AppController {
         Task {
             let address = await services.connections.selectReachable()
             pushSessionIfChanged()
-            if address != nil, settings.autoBackup { startBackup() }
+            if address != nil { startBackup() }
         }
     }
 
@@ -82,7 +83,7 @@ final class AppController {
     func requestAuthorization() async -> PHAuthorizationStatus {
         authorization = await PhotoKitLibrary.requestAuthorization()
         await services.log.write("相册权限：\(authorization.text)")
-        if isAuthorized, isLoggedIn, settings.autoBackup { startBackup() }
+        if isAuthorized, isLoggedIn { startBackup() }
         return authorization
     }
 
@@ -104,7 +105,7 @@ final class AppController {
         UserDefaults.standard.set(request.username, forKey: "account.username")
         await services.log.write("已登录 \(request.username)（\(address)）")
         lastSession = session()
-        if isAuthorized, settings.autoBackup { startBackup() }
+        if isAuthorized { startBackup() }
         return lastSession!
     }
 
@@ -161,15 +162,19 @@ final class AppController {
         services.settings.value = new
         services.uploader.setAllowsCellular(!new.wifiOnly)
         updateIdleTimer(running: nil)
-        guard new.scope != old.scope else { return }
-        // 备份范围改变：正在备份或开着自动备份时立即按新范围重新扫描，否则下次开始备份时生效
+        guard new.scope != old.scope || new.autoBackup != old.autoBackup else { return }
+        // 自动备份开关或范围改变：立即按新设置重新扫描（关闭时停止上传范围内的，手动加入相册的继续）
         let scope = new.scope
         let log = services.log
         let engine = services.engine
         Task {
-            await log.write(scope.allPhotos ? "备份范围改为全部照片" : "备份范围改为 \(scope.albumIDs.count) 个相簿")
-            let running = await engine.status.isRunning
-            guard self.isAuthorized, self.isLoggedIn, running || new.autoBackup else { return }
+            if new.autoBackup != old.autoBackup {
+                await log.write(new.autoBackup ? "打开自动备份" : "关闭自动备份")
+            }
+            if new.scope != old.scope {
+                await log.write(scope.allPhotos ? "备份范围改为全部照片" : "备份范围改为 \(scope.albumIDs.count) 个相簿")
+            }
+            guard self.isAuthorized, self.isLoggedIn else { return }
             self.updateIdleTimer(running: true)
             await engine.restart()
             await self.publish()
@@ -230,7 +235,7 @@ final class AppController {
     // MARK: - 进度推送
 
     func snapshot() async -> BackupSnapshot {
-        let summary = (try? services.store.summary()) ?? BackupSummary()
+        let summary = (try? services.store.summary(autoBackup: settings.autoBackup)) ?? BackupSummary()
         let status = await services.engine.status
         let uploads = await services.coordinator.activeUploads()
         return BackupSnapshot(status: status, summary: summary, uploads: uploads)

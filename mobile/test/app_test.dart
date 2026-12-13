@@ -33,8 +33,15 @@ class StubSession extends SessionApi {
   Future<String> accessToken(bool forceRefresh) async => 'token';
 }
 
-Future<(NativeBridge, StubSession)> pumpApp(WidgetTester tester, {SessionInfo? session}) async {
+/// [autoBackup] 默认关闭：多数测试只看手动加入相册的上传
+Future<(NativeBridge, StubSession)> pumpApp(
+  WidgetTester tester, {
+  SessionInfo? session,
+  bool autoBackup = false,
+}) async {
   final fake = fakeNative(tick: const Duration(milliseconds: 10));
+  final settings = await fake.backup.settings();
+  await fake.backup.updateSettings(settings..autoBackup = autoBackup);
   final stub = StubSession()..session = session;
   final native = NativeBridge(
     session: stub,
@@ -242,10 +249,59 @@ void main() {
     expect(find.text('登录'), findsOneWidget);
   });
 
+  testWidgets('自动备份：范围内的照片不用选也上传；关闭后不再显示备份范围，只上传手动添加的', (tester) async {
+    final (native, _) = await pumpApp(
+      tester,
+      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+      autoBackup: true,
+    );
+    await native.library.requestAuthorization(); // 授权后扫描、核对，范围内服务端没有的自动上传
+    await tester.pump(const Duration(milliseconds: 35));
+    await tester.pumpAndSettle();
+    var counts = (await native.backup.snapshot()).counts;
+    expect(counts.notSelected, 0);
+    expect(counts.selected, counts.total);
+    await tester.pump(const Duration(milliseconds: 10 * 60));
+    await tester.pumpAndSettle();
+    counts = (await native.backup.snapshot()).counts;
+    expect(counts.pending + counts.inFlight, 0);
+    expect(counts.failed, 1); // 模拟的 iCloud 下载失败
+
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('备份范围'), findsOneWidget);
+    await tester.tap(find.text('自动备份'));
+    await tester.pumpAndSettle();
+    expect((await native.backup.settings()).autoBackup, isFalse);
+    expect(find.text('备份范围'), findsNothing);
+    expect(find.textContaining('只上传在相册中手动添加的照片'), findsOneWidget);
+  });
+
+  testWidgets('自动备份按相簿：范围外的不自动上传', (tester) async {
+    final (native, _) = await pumpApp(
+      tester,
+      session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+      autoBackup: true,
+    );
+    await native.backup.updateSettings(
+      (await native.backup.settings())..scope = BackupScopeData(allPhotos: false, albumIds: ['album/2']),
+    );
+    await native.library.requestAuthorization();
+    await tester.pump(const Duration(milliseconds: 35));
+    await tester.pumpAndSettle();
+    await native.backup.stop();
+    final items = (await native.backup.items(0, 12)).items; // 最新的 12 张服务端没有：偶数号在“孩子”里
+    for (final item in items) {
+      final number = int.parse(item.id.split('/').last);
+      expect(item.state == ItemBackupState.notSelected, number.isOdd, reason: item.id);
+    }
+  });
+
   testWidgets('备份范围：选相簿后才能保存，保存交给原生', (tester) async {
     final (native, _) = await pumpApp(
       tester,
       session: SessionInfo(username: 'ios', serverUrl: 'http://s', lanUrl: 'http://s'),
+      autoBackup: true,
     );
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();

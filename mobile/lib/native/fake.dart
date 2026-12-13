@@ -24,11 +24,11 @@ NativeBridge fakeNative({Dio? dio, Duration tick = const Duration(milliseconds: 
     session: session,
     backup: backup,
     cloud: cloud,
-    // 与原生一致：授权后开着自动备份就开始
+    // 与原生一致：授权后就开始一轮（开着自动备份时上传范围内的，都会核对哪些已在服务端）
     library: FakeLibraryApi(
       onAuthorized: () async {
         events.onAuthorizationChanged(PhotoAuthorization.authorized);
-        if ((await backup.settings()).autoBackup) await backup.start();
+        await backup.start();
       },
     ),
     diagnostics: FakeDiagnosticsApi(log),
@@ -130,8 +130,8 @@ class FakeSessionApi extends SessionApi {
 }
 
 /// 模拟的相册与备份：第一次开始时“扫描”出 [libraryCount] 项，核对时较早的照片服务端已有（记为已备份），
-/// 最新的 [newCount] 项服务端没有。选中要备份的才逐个“上传”（准备 1 个节拍 + 每个分片 1 个节拍），
-/// 其中一项第一次从 iCloud 下载失败。上传完成后加入选择的相册（[cloud]）。
+/// 最新的 [newCount] 项服务端没有。开着自动备份时备份范围内的、以及手动加入相册的逐个“上传”（准备 1 个节拍 +
+/// 每个分片 1 个节拍），其中一项第一次从 iCloud 下载失败。上传完成后加入选择的相册（[cloud]）。
 class FakeBackupApi extends BackupApi {
   FakeBackupApi(this._events, this._log, this.cloud, {required this.tick, this.libraryCount = 240, this.newCount = 12});
 
@@ -180,8 +180,8 @@ class FakeBackupApi extends BackupApi {
       inFlight: count(ItemBackupState.inFlight),
       failed: count(ItemBackupState.failed),
       notSelected: count(ItemBackupState.notSelected),
-      selected: _items.where((i) => i.selected).length,
-      doneBytes: _items.where((i) => i.selected && i.state == ItemBackupState.done).length * _bytes,
+      selected: _items.where(_willUpload).length,
+      doneBytes: _items.where((i) => _willUpload(i) && i.state == ItemBackupState.done).length * _bytes,
     );
   }
 
@@ -211,6 +211,31 @@ class FakeBackupApi extends BackupApi {
 
   void _emit() => _events.onSnapshot(_build());
 
+  /// 本机相簿的成员（与 FakeLibraryApi.albums 对应的模拟规则）
+  static bool _inAlbum(int number, String albumId) => switch (albumId) {
+    'album/1' => number > 200,
+    'album/2' => number.isEven,
+    'smart/videos' => number % 9 == 0,
+    _ => number % 7 == 0,
+  };
+
+  bool _inScope(_FakeItem item) =>
+      _settings.scope.allPhotos || _settings.scope.albumIds.any((album) => _inAlbum(item.number, album));
+
+  /// 要上传：手动选的，或开着自动备份时范围内的
+  bool _willUpload(_FakeItem item) => item.selected || (_settings.autoBackup && _inScope(item));
+
+  /// 设置改变后：没传的照片按新的自动备份设置重新归为“等待上传”或“未备份”
+  void _applyAutoBackup() {
+    for (final item in _items) {
+      if (item.state == ItemBackupState.notSelected && item.checked && _willUpload(item)) {
+        item.state = ItemBackupState.queued;
+      } else if (item.state == ItemBackupState.queued && !_willUpload(item)) {
+        item.state = ItemBackupState.notSelected;
+      }
+    }
+  }
+
   @override
   Future<BackupSnapshot> snapshot() async => _build();
 
@@ -239,6 +264,7 @@ class FakeBackupApi extends BackupApi {
           if (item.number > libraryCount - newCount) continue;
           item.state = item.number == libraryCount - newCount - 5 ? ItemBackupState.skipped : ItemBackupState.done;
         }
+        _applyAutoBackup();
         _next();
       case BackupPhase.exporting:
         final item = _current!;
@@ -315,11 +341,20 @@ class FakeBackupApi extends BackupApi {
   @override
   Future<void> updateSettings(BackupSettingsData settings) async {
     final scope = settings.scope;
-    if (scope.allPhotos != _settings.scope.allPhotos ||
-        scope.albumIds.join(',') != _settings.scope.albumIds.join(',')) {
+    final scopeChanged =
+        scope.allPhotos != _settings.scope.allPhotos || scope.albumIds.join(',') != _settings.scope.albumIds.join(',');
+    final autoChanged = settings.autoBackup != _settings.autoBackup;
+    if (autoChanged) _log(settings.autoBackup ? '打开自动备份' : '关闭自动备份');
+    if (scopeChanged) {
       _log(scope.allPhotos ? '备份范围：全部照片' : '备份范围：${scope.albumIds.length} 个相簿 ${scope.albumIds.join(', ')}');
     }
     _settings = settings;
+    // 与原生一致：开关或范围改变后按新设置重来一轮
+    if ((autoChanged || scopeChanged) && _items.isNotEmpty) {
+      _applyAutoBackup();
+      _emit();
+      if (_items.any((i) => i.state == ItemBackupState.queued)) await start();
+    }
   }
 
   @override
@@ -398,10 +433,11 @@ class FakeBackupApi extends BackupApi {
       }
       if (item.state == ItemBackupState.queued || item.state == ItemBackupState.failed) {
         item
-          ..state = ItemBackupState.notSelected
           ..selected = false
           ..failures = 0
           ..albums.clear();
+        // 开着自动备份时范围内的仍会上传，只是不再加入相册
+        item.state = _willUpload(item) ? ItemBackupState.queued : ItemBackupState.notSelected;
         if (albumId == null) count += 1;
       }
     }

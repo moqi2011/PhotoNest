@@ -26,12 +26,17 @@ final class FakeLibrary: PhotoLibrary {
         var content: Data
         var liveVideo: Data?
         var failure: String?
+        /// 所在的本机相簿（备份范围按相簿时用）
+        var albums: [String] = []
     }
 
     let entries = Locked<[Entry]>([])
     let exports = Locked<[String]>([])
 
-    func add(_ id: String, cloud: String? = nil, bytes: Int = 10, live: Bool = false, created: TimeInterval = 0) {
+    func add(
+        _ id: String, cloud: String? = nil, bytes: Int = 10, live: Bool = false, created: TimeInterval = 0,
+        albums: [String] = []
+    ) {
         let item = LibraryItem(
             localIdentifier: id, mediaType: live ? "live_photo" : "photo",
             createdAt: Date(timeIntervalSince1970: 1_700_000_000 + created), modificationDate: nil,
@@ -40,15 +45,19 @@ final class FakeLibrary: PhotoLibrary {
             $0.append(
                 Entry(
                     item: item, cloud: cloud, content: Data(repeating: UInt8(ascii: "a"), count: bytes),
-                    liveVideo: live ? Data(repeating: 1, count: 6) : nil))
+                    liveVideo: live ? Data(repeating: 1, count: 6) : nil, albums: albums))
         }
     }
 
     let scans = Locked(0)
 
-    func items() async throws -> [LibraryItem] {
+    func items(scope: BackupScope) async throws -> [LibraryItem] {
         scans.update { $0 += 1 }
-        return entries.value.map(\.item)
+        return entries.value.map { entry in
+            var item = entry.item
+            item.inScope = scope.allPhotos || !Set(entry.albums).isDisjoint(with: scope.albumIDs)
+            return item
+        }
     }
 
     func cloudIdentifiers(for localIdentifiers: [String]) async -> [String: String] {
@@ -181,6 +190,8 @@ struct Harness {
     let engine: BackupEngine
     let now = Locked(Date(timeIntervalSince1970: 1_800_000_000))
     let pause = Locked<String?>(nil)
+    /// 默认关闭自动备份：多数测试只上传手动选的
+    let settings = Locked(BackupSettings.manualOnly)
 
     init(maxAttempts: Int = 3) throws {
         store = try BackupStore(path: nil)
@@ -188,6 +199,7 @@ struct Harness {
         let server = self.server
         let now = self.now
         let pause = self.pause
+        let settings = self.settings
         coordinator = UploadCoordinator(
             chunkDirectory: directory.appendingPathComponent("chunks"),
             book: UploadBook(fileURL: directory.appendingPathComponent("uploads.json")), store: store, log: log,
@@ -195,7 +207,7 @@ struct Harness {
         engine = BackupEngine(
             library: library, store: store, coordinator: coordinator,
             exportDirectory: directory.appendingPathComponent("exports"), log: log, clock: { now.value },
-            pauseReason: { pause.value }, server: { server })
+            settings: { settings.value }, pauseReason: { pause.value }, server: { server })
     }
 
     /// 让所有排队的分片以同一个结果结束
@@ -427,7 +439,7 @@ struct BackupEngineTests {
             $0[1].item.modificationDate = Date(timeIntervalSince1970: 1_800_000_100)
         }
         // 编辑后云标识不变，服务端按 L2 仍认为已有：编辑后的版本留到 B-11
-        let result = try h.store.applyScan(try await h.library.items(), now: h.now.value)
+        let result = try h.store.applyScan(try await h.library.items(scope: .all), now: h.now.value)
 
         #expect(result == ScanResult(added: 0, modified: 1, removed: 1))
         #expect(try h.state("edited") == .pending)
@@ -440,7 +452,7 @@ struct BackupEngineTests {
         let h = try Harness()
         h.library.add("a", bytes: 4)
         h.library.add("b", bytes: 4)
-        try h.store.applyScan(try await h.library.items(), now: h.now.value)
+        try h.store.applyScan(try await h.library.items(scope: .all), now: h.now.value)
         let now = h.now.value
         try h.store.apply(.startCheck, to: "a", now: now)
         try h.store.apply(.startCheck, to: "b", now: now)
@@ -549,6 +561,97 @@ struct BackupEngineTests {
         #expect(try h.store.pendingAlbumAdditions().isEmpty)
         #expect(h.server.albums.value.isEmpty)
         #expect(try h.store.item("old")?.joinedAlbumIDs == "")
+    }
+
+    @Test("自动备份：范围内的照片不用选也上传，新拍的下一轮自动上传；关闭后只上传手动选的")
+    func autoBackupAllPhotos() async throws {
+        let h = try Harness()
+        h.settings.value.autoBackup = true
+        h.library.add("old", cloud: "C1", created: 1)
+        h.library.add("new", bytes: 4, created: 2)
+        h.server.cloudOnServer.value = ["C1"]
+
+        await h.engine.start()
+
+        #expect(try h.state("old") == .done)
+        #expect(try h.state("new") == .uploading)
+        #expect(h.library.exports.value == ["new"])
+        var summary = try h.store.summary(autoBackup: true)
+        #expect((summary.selected, summary.inFlight, summary.notSelected) == (2, 1, 0))
+        await h.finishChunks()
+
+        // 新拍的一张：下一轮扫描到就上传
+        h.library.add("taken-later", bytes: 4, created: 3)
+        await h.engine.start()
+        #expect(try h.state("taken-later") == .uploading)
+        await h.finishChunks()
+
+        // 关闭自动备份：新拍的只核对，不上传
+        h.settings.value.autoBackup = false
+        h.library.add("manual-only", bytes: 4, created: 4)
+        await h.engine.start()
+        #expect(try h.state("manual-only") == .pending)
+        #expect(h.library.exports.value == ["new", "taken-later"])
+        summary = try h.store.summary()
+        #expect(summary.notSelected == 1)
+    }
+
+    @Test("自动备份按相簿：只上传范围内的；范围外的手动加入相册时也上传，且排在前面")
+    func autoBackupAlbums() async throws {
+        var limits = BackupLimits()
+        limits.maxUploads = 1
+        let h = try Harness()
+        h.settings.value.autoBackup = true
+        h.settings.value.scope = BackupScope(allPhotos: false, albumIDs: ["family"])
+        h.library.add("in-family", bytes: 4, created: 3, albums: ["family"])
+        h.library.add("in-both", bytes: 4, created: 2, albums: ["family", "trip"])
+        h.library.add("outside", bytes: 4, created: 1, albums: ["trip"])
+        let settings = h.settings
+        let pause = h.pause
+        let engine = BackupEngine(
+            library: h.library, store: h.store, coordinator: h.coordinator,
+            exportDirectory: h.directory.appendingPathComponent("exports"),
+            log: EventLog(fileURL: h.directory.appendingPathComponent("log5.txt")), limits: limits,
+            clock: { Date(timeIntervalSince1970: 1_800_000_000) }, settings: { settings.value },
+            pauseReason: { pause.value }, server: { h.server })
+
+        // 先扫描一次（范围外的只核对），再手动把范围外的一张加入云端相册
+        h.pause.value = "测试暂停"
+        await engine.start()
+        #expect(try h.store.item("outside")?.inScope == false)
+        #expect(try h.store.item("in-both")?.inScope == true)
+        h.pause.value = nil
+        try h.store.queue(["outside"], albumID: "album-1", now: h.now.value)
+
+        let run = Task { await engine.start() }
+        for _ in 0..<50 where h.library.exports.value.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(h.library.exports.value == ["outside"])  // 手动选的先上传
+        for _ in 0..<100 where h.library.exports.value.count < 3 {
+            await h.finishChunks()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await h.finishChunks()
+        await run.value
+        #expect(h.library.exports.value == ["outside", "in-family", "in-both"])
+        // 每张照片一条记录：多个相簿里的同一张只上传一次
+        #expect(h.server.created.value.count == 3)
+    }
+
+    @Test("缩小备份范围：范围外的不再自动上传，本地记录与服务端已备份的保留")
+    func narrowScope() async throws {
+        let h = try Harness()
+        h.settings.value.autoBackup = true
+        h.library.add("a", bytes: 4, created: 2, albums: ["family"])
+        h.library.add("b", bytes: 4, created: 1)
+        h.pause.value = "测试暂停"
+        await h.engine.start()
+        #expect(try h.store.summary(autoBackup: true).pending == 2)
+
+        h.settings.value.scope = BackupScope(allPhotos: false, albumIDs: ["family"])
+        await h.engine.start()
+        let summary = try h.store.summary(autoBackup: true)
+        #expect((summary.total, summary.pending, summary.notSelected) == (2, 1, 1))
+        #expect(try h.store.due(limit: 10, now: h.now.value, autoBackup: true).map(\.localIdentifier) == ["a"])
     }
 
     @Test("取消备份：还没上传的不再上传、不再加入相册；正在上传的让它传完")
