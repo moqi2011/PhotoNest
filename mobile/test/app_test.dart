@@ -478,6 +478,42 @@ void main() {
     expect(side(), closeTo(three, 0.5));
   });
 
+  testWidgets('相册菜单：重命名、删除（照片仍在图库）；回到前台时重新读取', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await openAlbums(tester);
+    await tapText(tester, '旅行');
+
+    await tester.tap(find.byKey(const ValueKey('album-menu')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '重命名');
+    expect(find.text('重命名相册'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('album-title')), '去海边');
+    await tester.pumpAndSettle();
+    await tapText(tester, '存储');
+    expect(find.text('去海边 · 11 项'), findsOneWidget);
+
+    // 在别处（Web 端）往相册里加了照片：回到前台后出现
+    await native.cloud.addAssets('cloud/1', ['asset-220']);
+    expect(find.byKey(const ValueKey('asset-220')), findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('asset-220')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('album-menu')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '删除相册');
+    expect(find.text('删除相册“去海边”？'), findsOneWidget);
+    await tapText(tester, '删除相册');
+    // 回到相册列表
+    expect(find.byType(AlbumPage), findsNothing);
+    expect(find.text('去海边'), findsNothing);
+    expect(find.text('孩子'), findsOneWidget);
+    expect((await native.cloud.assetDetail('asset-205')).albums, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('大图工具栏：收藏、详情、删除后可以撤销', (tester) async {
     final (native, _) = await pumpApp(tester, session: session);
     await tester.pumpAndSettle();
@@ -701,6 +737,11 @@ void main() {
     );
     await tapText(tester, '诊断日志');
     expect(find.textContaining('停止备份（模拟）'), findsOneWidget);
+
+    await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
+    await tester.pumpAndSettle();
+    await tapText(tester, '分享日志文件…');
+    expect((native.diagnostics as FakeDiagnosticsApi).shared, 1);
 
     await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
     await tester.pumpAndSettle();

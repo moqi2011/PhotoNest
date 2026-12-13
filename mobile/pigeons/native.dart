@@ -457,6 +457,14 @@ abstract class CloudApi {
   @async
   CloudAlbum createAlbum(String title);
 
+  /// 重命名相册。相册不存在时抛出 not_found
+  @async
+  CloudAlbum renameAlbum(String albumId, String title);
+
+  /// 删除相册（照片仍在服务端）；还没传完、要加入这个相册的照片不再加入（仍然备份）。已不存在时不报错
+  @async
+  void deleteAlbum(String albumId);
+
   /// 相册中全部照片的服务端 ID（添加照片时标出已在相册中的，含在 Web 端加入的）。相册不存在时抛出 not_found
   @async
   List<String> albumAssetIds(String albumId);
@@ -560,6 +568,10 @@ abstract class DiagnosticsApi {
   void clearLog();
 
   String appVersion();
+
+  /// 用系统的分享面板分享日志文件（存到“文件”、隔空投送、发消息……）
+  @async
+  void shareLog();
 }
 
 // ---------------------------------------------------------------------------

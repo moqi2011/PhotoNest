@@ -8,7 +8,7 @@ import '../state.dart';
 
 final _logProvider = FutureProvider.autoDispose<String>((ref) => ref.watch(nativeProvider).diagnostics.logText());
 
-/// 诊断日志：原生写的备份日志（扫描、上传、错误），可以复制出来发给开发者，也可以清空
+/// 诊断日志：原生写的备份日志（扫描、上传、错误），可以分享日志文件或复制出来发给开发者，也可以清空
 class LogPage extends ConsumerWidget {
   const LogPage({super.key});
 
@@ -53,12 +53,14 @@ class LogPage extends ConsumerWidget {
     );
   }
 
-  /// 右上角菜单：复制、刷新、清空
+  /// 右上角菜单：分享、复制、刷新、清空
   Future<void> _menu(BuildContext context, WidgetRef ref, String text) async {
     final choice = await showCupertinoModalPopup<String>(
       context: context,
       builder: (context) => CupertinoActionSheet(
         actions: [
+          if (text.isNotEmpty)
+            CupertinoActionSheetAction(onPressed: () => Navigator.pop(context, 'share'), child: const Text('分享日志文件…')),
           if (text.isNotEmpty)
             CupertinoActionSheetAction(onPressed: () => Navigator.pop(context, 'copy'), child: const Text('复制全部')),
           CupertinoActionSheetAction(onPressed: () => Navigator.pop(context, 'refresh'), child: const Text('刷新')),
@@ -77,6 +79,12 @@ class LogPage extends ConsumerWidget {
       case 'copy':
         await Clipboard.setData(ClipboardData(text: text));
         if (context.mounted) showToast(context, '已复制');
+      case 'share':
+        try {
+          await ref.read(nativeProvider).diagnostics.shareLog();
+        } catch (error) {
+          if (context.mounted) showToast(context, '无法分享：${errorText(error)}', icon: CupertinoIcons.xmark);
+        }
       case 'refresh':
         ref.invalidate(_logProvider);
       case 'clear':

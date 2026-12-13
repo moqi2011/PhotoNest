@@ -1886,6 +1886,10 @@ class BackupApiSetup {
 protocol CloudApi {
   func albums() async throws -> [CloudAlbum]
   func createAlbum(title: String) async throws -> CloudAlbum
+  /// 重命名相册。相册不存在时抛出 not_found
+  func renameAlbum(albumId: String, title: String) async throws -> CloudAlbum
+  /// 删除相册（照片仍在服务端）；还没传完、要加入这个相册的照片不再加入（仍然备份）。已不存在时不报错
+  func deleteAlbum(albumId: String) async throws
   /// 相册中全部照片的服务端 ID（添加照片时标出已在相册中的，含在 Web 端加入的）。相册不存在时抛出 not_found
   func albumAssetIds(albumId: String) async throws -> [String]
   /// 相册内容的一页（cursor 为 null 时第一页）。相册不存在时抛出 not_found
@@ -1947,6 +1951,43 @@ class CloudApiSetup {
       }
     } else {
       createAlbumChannel.setMessageHandler(nil)
+    }
+    /// 重命名相册。相册不存在时抛出 not_found
+    let renameAlbumChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.renameAlbum\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      renameAlbumChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let albumIdArg = args[0] as! String
+        let titleArg = args[1] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.renameAlbum(albumId: albumIdArg, title: titleArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      renameAlbumChannel.setMessageHandler(nil)
+    }
+    /// 删除相册（照片仍在服务端）；还没传完、要加入这个相册的照片不再加入（仍然备份）。已不存在时不报错
+    let deleteAlbumChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.deleteAlbum\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deleteAlbumChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let albumIdArg = args[0] as! String
+        Task { @MainActor in
+          do {
+            try await api.deleteAlbum(albumId: albumIdArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      deleteAlbumChannel.setMessageHandler(nil)
     }
     /// 相册中全部照片的服务端 ID（添加照片时标出已在相册中的，含在 Web 端加入的）。相册不存在时抛出 not_found
     let albumAssetIdsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.albumAssetIds\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
@@ -2286,6 +2327,8 @@ protocol DiagnosticsApi {
   func logFilePath() throws -> String
   func clearLog() async throws
   func appVersion() throws -> String
+  /// 用系统的分享面板分享日志文件（存到“文件”、隔空投送、发消息……）
+  func shareLog() async throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -2349,6 +2392,22 @@ class DiagnosticsApiSetup {
       }
     } else {
       appVersionChannel.setMessageHandler(nil)
+    }
+    /// 用系统的分享面板分享日志文件（存到“文件”、隔空投送、发消息……）
+    let shareLogChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.DiagnosticsApi.shareLog\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      shareLogChannel.setMessageHandler { _, reply in
+        Task { @MainActor in
+          do {
+            try await api.shareLog()
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      shareLogChannel.setMessageHandler(nil)
     }
   }
 }

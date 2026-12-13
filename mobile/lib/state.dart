@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'backup/speed.dart';
 import 'common/image_store.dart';
 import 'native/bridge.dart';
 
@@ -152,6 +153,27 @@ final gridRangeProvider = FutureProvider.autoDispose.family<List<GridItem>, (int
   final (offset, count, notBackedUp) = key;
   return (await ref.watch(nativeProvider).backup.items(offset, count, notBackedUp)).items;
 });
+
+/// 上传速度（每秒字节数），由原生推送的上传进度估算；没在上传时 null
+final uploadSpeedProvider = Provider.autoDispose<double?>((ref) {
+  final meter = ref.watch(_speedMeterProvider);
+  final snapshot = ref.watch(snapshotProvider).value;
+  if (snapshot == null) return null;
+  meter.add(snapshot.uploads, DateTime.now());
+  return meter.bytesPerSecond;
+});
+
+final _speedMeterProvider = Provider.autoDispose((ref) => SpeedMeter());
+
+/// App 回到前台的次数：图库、相册据此重新读取（可能在 Web 端或别的设备上改过）
+final resumeCountProvider = NotifierProvider<ResumeCount, int>(ResumeCount.new);
+
+class ResumeCount extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void resumed() => state += 1;
+}
 
 /// 图库与相册网格每行几张（手机竖屏的张数，宽屏按比例多放）：捏合在 3 / 5 / 9 之间切换，记住上次的
 final gridZoomProvider = NotifierProvider<GridZoom, int>(GridZoom.new);

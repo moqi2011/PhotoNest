@@ -533,6 +533,21 @@ public final class BackupStore: Sendable {
         return changed
     }
 
+    /// 相册删除后：所有记录都不再待加入、也不再算作这个相册的成员；已选的照片仍然备份
+    public func forgetAlbum(_ albumID: String, now: Date = Date()) throws {
+        try database.write { db in
+            let items = try BackupItem.filter(
+                Column("albumIDs").like("%\(albumID)%") || Column("joinedAlbumIDs").like("%\(albumID)%")
+            ).fetchAll(db)
+            for var item in items {
+                item.albumIDs = item.albumIDList.filter { $0 != albumID }.joined(separator: ",")
+                item.joinedAlbumIDs = item.joinedAlbumIDList.filter { $0 != albumID }.joined(separator: ",")
+                item.updatedAt = now
+                try item.update(db)
+            }
+        }
+    }
+
     /// 从相册移除后：不再算作这个相册的成员（也不再待加入）
     public func leaveAlbum(_ albumID: String, from localIdentifiers: [String], now: Date) throws {
         try database.write { db in

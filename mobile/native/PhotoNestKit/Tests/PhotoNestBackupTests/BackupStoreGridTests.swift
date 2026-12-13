@@ -30,6 +30,24 @@ struct BackupStoreGridTests {
         #expect(try store.page(offset: 4, limit: 2).map(\.localIdentifier) == ["a"])
     }
 
+    @Test("删除相册后不再待加入、也不算成员，照片仍然备份")
+    func forgetAlbum() throws {
+        let store = try store(["a", "b", "c"])
+        try store.queue(["a", "b"], albumID: "album-1", now: now)
+        try store.queue(["b"], albumID: "album-2", now: now)
+        try store.apply(.startCheck, to: "c", now: now)
+        try store.apply(.serverHas, to: "c", now: now)
+        try store.queue(["c"], albumID: "album-1", now: now)
+        try store.clearAlbum("album-1", from: ["c"], now: now)
+        #expect(try store.item("c")?.joinedAlbumIDList == ["album-1"])
+
+        try store.forgetAlbum("album-1", now: now)
+        #expect(try store.item("a")?.albumIDList == [])
+        #expect(try store.item("b")?.albumIDList == ["album-2"])
+        #expect(try store.item("c")?.joinedAlbumIDList == [])
+        #expect(try store.item("a")?.queued == true)  // 仍然备份
+    }
+
     @Test("只看未备份的；按天分组的数量与分页顺序一致，没有拍摄时间的在最后")
     func notBackedUpAndDays() throws {
         let store = try BackupStore(path: nil)

@@ -20,6 +20,7 @@ NativeBridge fakeNative({Dio? dio, Duration tick = const Duration(milliseconds: 
   final cloud = FakeCloudApi();
   final backup = FakeBackupApi(events, write, cloud, tick: tick);
   cloud.onRemoved = backup.leave;
+  cloud.onAlbumDeleted = backup.forgetAlbum;
   return NativeBridge(
     session: session,
     backup: backup,
@@ -485,6 +486,14 @@ class FakeBackupApi extends BackupApi {
   ];
 
   /// 在相册页移出相册后（FakeCloudApi 调用）
+  void forgetAlbum(String albumId) {
+    for (final item in _items) {
+      item.albums.remove(albumId);
+      item.joined.remove(albumId);
+    }
+    _emit();
+  }
+
   void leave(String albumId, Iterable<String> assetIds) {
     for (final item in _items.where((i) => assetIds.contains(i.assetId))) {
       item.joined.remove(albumId);
@@ -648,6 +657,23 @@ class FakeCloudApi extends CloudApi {
     return CloudAlbum(id: id, title: title, assetCount: 0);
   }
 
+  @override
+  Future<CloudAlbum> renameAlbum(String albumId, String title) async {
+    _album(albumId);
+    _titles[albumId] = title;
+    return (await albums()).firstWhere((a) => a.id == albumId);
+  }
+
+  @override
+  Future<void> deleteAlbum(String albumId) async {
+    _titles.remove(albumId);
+    _members.remove(albumId);
+    onAlbumDeleted?.call(albumId);
+  }
+
+  /// 删除相册后：备份记录中不再待加入这个相册
+  void Function(String albumId)? onAlbumDeleted;
+
   Set<String> _album(String albumId) =>
       _members[albumId] ?? (throw PlatformException(code: 'not_found', message: '相册已不存在'));
 
@@ -806,6 +832,12 @@ class FakeDiagnosticsApi extends DiagnosticsApi {
 
   @override
   Future<String> appVersion() async => '0.1.0 (Linux 调试)';
+
+  /// 调试时没有分享面板：记下调用次数
+  var shared = 0;
+
+  @override
+  Future<void> shareLog() async => shared += 1;
 }
 
 // ---------------------------------------------------------------------------

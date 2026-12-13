@@ -38,6 +38,26 @@ class _RootState extends ConsumerState<_Root> {
   /// 退出登录后预填上次的地址与用户名
   SessionInfo? _last;
 
+  /// 回到前台：图库、相册重新读取（可能在 Web 端或别的设备上改过）
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        ref.read(resumeCountProvider.notifier).resumed();
+        ref.invalidate(cloudAlbumsProvider);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);

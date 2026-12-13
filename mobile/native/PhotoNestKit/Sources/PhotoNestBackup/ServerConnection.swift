@@ -239,6 +239,27 @@ public actor ServerConnection {
         return try created.body.json
     }
 
+    /// 重命名相册；相册不存在时返回 nil
+    public func renameAlbum(_ albumID: String, title: String) async throws -> Components.Schemas.Album? {
+        let output = try await authorized.albumsPartialUpdate(
+            path: .init(id: albumID), body: .json(.init(title: title)))
+        switch output {
+        case .ok(let ok): return try ok.body.json
+        case .undocumented(statusCode: 404, _): return nil
+        default: throw unexpected("重命名相册", output)
+        }
+    }
+
+    /// 删除相册（照片仍在服务端）；相册已不存在时返回 false
+    public func deleteAlbum(_ albumID: String) async throws -> Bool {
+        let output = try await authorized.albumsDestroy(path: .init(id: albumID))
+        switch output {
+        case .noContent: return true
+        case .undocumented(statusCode: 404, _): return false
+        default: throw unexpected("删除相册", output)
+        }
+    }
+
     /// 把已备份的照片加入相册；相册不存在（已在别处删除）或有照片不存在时返回 false
     public func addToAlbum(_ albumID: String, assetIDs: [String]) async throws -> Bool {
         // 服务端每次最多 1000 项

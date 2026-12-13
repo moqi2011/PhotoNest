@@ -9,6 +9,7 @@ import '../common/theme.dart';
 import '../native/bridge.dart';
 import '../state.dart';
 import 'add_photos_sheet.dart';
+import 'new_album.dart';
 import '../common/timeline_grid.dart';
 import 'tiles.dart';
 import '../viewer/actions.dart';
@@ -22,7 +23,7 @@ class AlbumPage extends ConsumerWidget {
   final String albumId;
   final String title;
 
-  Future<void> _add(BuildContext context, WidgetRef ref) async {
+  Future<void> _add(BuildContext context, WidgetRef ref, String title) async {
     final added = await showAddPhotos(context, albumId: albumId, title: title);
     if (added == null || !context.mounted) return;
     showToast(context, '已添加 $added 项，在后台上传', icon: CupertinoIcons.cloud_upload);
@@ -31,8 +32,43 @@ class AlbumPage extends ConsumerWidget {
     ref.invalidate(cloudAlbumsProvider);
   }
 
+  /// 右上角“…”：重命名、删除相册
+  Future<void> _menu(BuildContext context, WidgetRef ref, String title) async {
+    final choice = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (context) => CupertinoActionSheet(
+        title: Text(title),
+        actions: [
+          CupertinoActionSheetAction(onPressed: () => Navigator.pop(context, 'rename'), child: const Text('重命名')),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.pop(context, 'delete'),
+            child: const Text('删除相册'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+      ),
+    );
+    if (!context.mounted) return;
+    switch (choice) {
+      case 'rename':
+        await renameAlbum(context, ref, albumId, title);
+      case 'delete':
+        if (await deleteAlbum(context, ref, albumId, title) && context.mounted) {
+          Navigator.maybePop(context);
+          showToast(context, '已删除相册', icon: CupertinoIcons.delete);
+        }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // 重命名后用新名称
+    final title = ref.watch(
+      cloudAlbumsProvider.select((a) => a.value?.where((x) => x.id == albumId).firstOrNull?.title ?? this.title),
+    );
+    // 回到前台：重新读取（可能在 Web 端改过）
+    ref.listen(resumeCountProvider, (_, _) => ref.read(albumAssetsProvider(albumId).notifier).refreshHead());
     final assets = ref.watch(albumAssetsProvider(albumId));
     final pending = ref.watch(albumPendingProvider(albumId)).value ?? const <GridItem>[];
     final albumCount = ref.watch(
@@ -54,10 +90,22 @@ class AlbumPage extends ConsumerWidget {
     final uploading = pending.where((p) => p.serverAssetId == null || !shown.contains(p.serverAssetId)).toList();
     final count = state == null ? 0 : albumItemCount(state, albumCount);
     final back = CupertinoNavigationBarBackButton(onPressed: () => Navigator.maybePop(context));
-    final add = CupertinoButton(
-      key: const ValueKey('add-photos'),
-      onPressed: () => _add(context, ref),
-      child: const Icon(CupertinoIcons.add),
+    final add = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CupertinoButton(
+          key: const ValueKey('album-menu'),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          onPressed: () => _menu(context, ref, title),
+          child: const Icon(CupertinoIcons.ellipsis_circle),
+        ),
+        CupertinoButton(
+          key: const ValueKey('add-photos'),
+          padding: const EdgeInsets.only(left: 8, right: 16),
+          onPressed: () => _add(context, ref, title),
+          child: const Icon(CupertinoIcons.add),
+        ),
+      ],
     );
     Widget message(Widget child) => TimelineGrid(
       count: 0,
@@ -81,7 +129,7 @@ class AlbumPage extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const EmptyState(icon: CupertinoIcons.photo_on_rectangle, title: '相册是空的', message: '把手机里的照片添加进来，会在后台上传。'),
-              CupertinoButton.filled(onPressed: () => _add(context, ref), child: const Text('添加照片')),
+              CupertinoButton.filled(onPressed: () => _add(context, ref, title), child: const Text('添加照片')),
             ],
           ),
         ),

@@ -264,6 +264,27 @@ final class CloudHost: CloudApi {
         }
     }
 
+    func renameAlbum(albumId: String, title: String) async throws -> CloudAlbum {
+        let album: Components.Schemas.Album?
+        do {
+            album = try await connection().renameAlbum(albumId, title: title)
+        } catch {
+            throw nativeError(error)
+        }
+        guard let album else { throw NativeError(code: "not_found", message: "相册已不存在", details: nil) }
+        return CloudAlbum(album, coverLocalIdentifier: nil)
+    }
+
+    func deleteAlbum(albumId: String) async throws {
+        do {
+            _ = try await connection().deleteAlbum(albumId)
+        } catch {
+            throw nativeError(error)
+        }
+        try? AppServices.shared.store.forgetAlbum(albumId)
+        await AppServices.shared.log.write("删除相册")
+    }
+
     func albumAssetIds(albumId: String) async throws -> [String] {
         let ids: [String]?
         do {
@@ -421,4 +442,20 @@ final class DiagnosticsHost: DiagnosticsApi {
     func clearLog() async throws { await log.clear() }
 
     func appVersion() throws -> String { Self.version }
+
+    func shareLog() async throws {
+        let url = log.fileURL
+        await MainActor.run {
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            guard var top = scene?.keyWindow?.rootViewController else { return }
+            while let presented = top.presentedViewController { top = presented }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            // iPad 上是弹出框，需要指定位置
+            sheet.popoverPresentationController?.sourceView = top.view
+            sheet.popoverPresentationController?.sourceRect = CGRect(
+                x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+            sheet.popoverPresentationController?.permittedArrowDirections = []
+            top.present(sheet, animated: true)
+        }
+    }
 }

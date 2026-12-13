@@ -217,6 +217,13 @@ extension LiveServerTests {
         let after = try await connection.assets(cursor: nil, pageSize: 500).results.map(\.id)
         #expect(!after.contains(photoAsset))
         #expect(try await connection.assetDetail("00000000-0000-7000-8000-000000000000") == nil)
+
+        // 相册重命名、删除（照片仍在）
+        #expect(try await connection.renameAlbum(album.id, title: "改名 \(library.run)")?.title == "改名 \(library.run)")
+        #expect(try await connection.deleteAlbum(album.id))
+        #expect(try await connection.deleteAlbum(album.id) == false)
+        #expect(try await connection.renameAlbum(album.id, title: "x") == nil)
+        #expect(try await connection.assetDetail(liveAsset) != nil)
     }
 }
 

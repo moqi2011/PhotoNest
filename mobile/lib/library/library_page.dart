@@ -21,6 +21,7 @@ class LibraryPage extends ConsumerWidget {
       final after = next.value?.counts.done;
       if (before != null && after != null && after > before) ref.read(libraryProvider.notifier).refresh();
     });
+    ref.listen(resumeCountProvider, (_, _) => ref.read(libraryProvider.notifier).refresh());
     return CupertinoPageScaffold(
       child: library.when(
         loading: () => const Center(child: CupertinoActivityIndicator()),

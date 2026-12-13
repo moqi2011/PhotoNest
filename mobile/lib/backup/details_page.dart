@@ -27,7 +27,7 @@ class BackupDetailsPage extends ConsumerWidget {
           ...backupNotices(context, ref, s, authorization),
           _StatusCard(snapshot: s, authorization: authorization),
           Section(
-            footer: '在备份页点“选择”，选好照片和目标相册，照片会在后台上传。“未备份”是没选、服务器上也没有的。',
+            footer: '开着自动备份时，备份范围内的照片会在后台上传；在相册中添加的照片也会先上传。“未备份”是不在范围内、服务器上也没有的。',
             children: [
               InfoTile(title: '已备份', value: '${s.counts.done + s.counts.skipped}'),
               InfoTile(title: '等待上传', value: '${s.counts.pending + s.counts.inFlight}'),
@@ -45,7 +45,10 @@ class BackupDetailsPage extends ConsumerWidget {
           ),
           if (s.uploads.isNotEmpty)
             Section(
-              header: '正在上传',
+              header: switch (ref.watch(uploadSpeedProvider)) {
+                final speed? => '正在上传 · ${formatBytes(speed.round())}/s',
+                null => '正在上传',
+              },
               children: [for (final upload in s.uploads) _UploadTile(upload: upload)],
             ),
         ],

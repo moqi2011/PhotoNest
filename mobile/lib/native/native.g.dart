@@ -1903,6 +1903,37 @@ class CloudApi {
     return pigeonVar_replyValue! as CloudAlbum;
   }
 
+  /// 重命名相册。相册不存在时抛出 not_found
+  Future<CloudAlbum> renameAlbum(String albumId, String title) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.renameAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, title]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as CloudAlbum;
+  }
+
+  /// 删除相册（照片仍在服务端）；还没传完、要加入这个相册的照片不再加入（仍然备份）。已不存在时不报错
+  Future<void> deleteAlbum(String albumId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.deleteAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
   /// 相册中全部照片的服务端 ID（添加照片时标出已在相册中的，含在 Web 端加入的）。相册不存在时抛出 not_found
   Future<List<String>> albumAssetIds(String albumId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.albumAssetIds$pigeonVar_messageChannelSuffix';
@@ -2309,6 +2340,19 @@ class DiagnosticsApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as String;
+  }
+
+  /// 用系统的分享面板分享日志文件（存到“文件”、隔空投送、发消息……）
+  Future<void> shareLog() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.DiagnosticsApi.shareLog$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 }
 
