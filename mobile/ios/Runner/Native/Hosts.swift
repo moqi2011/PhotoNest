@@ -391,6 +391,17 @@ final class LibraryHost: LibraryApi {
     }
 }
 
+/// 界面偏好：存在 UserDefaults，键加前缀与原生自己的分开
+final class PreferencesHost: PreferencesApi {
+    func intValue(key: String) throws -> Int64? {
+        (UserDefaults.standard.object(forKey: "ui.\(key)") as? NSNumber).map { $0.int64Value }
+    }
+
+    func setIntValue(key: String, value: Int64) throws {
+        UserDefaults.standard.set(NSNumber(value: value), forKey: "ui.\(key)")
+    }
+}
+
 final class DiagnosticsHost: DiagnosticsApi {
     static let version: String = {
         let info = Bundle.main.infoDictionary

@@ -97,6 +97,8 @@ class AlbumPage extends ConsumerWidget {
           pendingCount: uploading.length,
           pendingBuilder: (context, i) => _PendingCell(item: uploading[i], albumId: albumId),
           selectionBar: (context, selected, done) => selectionActions(context, ref, selected, done, albumId: albumId),
+          zoom: ref.watch(gridZoomProvider),
+          onZoom: ref.read(gridZoomProvider.notifier).step,
         ),
       },
     );

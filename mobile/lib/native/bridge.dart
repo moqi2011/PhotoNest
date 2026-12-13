@@ -12,6 +12,7 @@ class NativeBridge {
     required this.cloud,
     required this.library,
     required this.diagnostics,
+    required this.preferences,
     required this.events,
   });
 
@@ -25,6 +26,7 @@ class NativeBridge {
       cloud: CloudApi(),
       library: LibraryApi(),
       diagnostics: DiagnosticsApi(),
+      preferences: PreferencesApi(),
       events: events,
     );
   }
@@ -34,6 +36,7 @@ class NativeBridge {
   final CloudApi cloud;
   final LibraryApi library;
   final DiagnosticsApi diagnostics;
+  final PreferencesApi preferences;
   final NativeEventsHub events;
 }
 

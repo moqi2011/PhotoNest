@@ -31,6 +31,7 @@ final class AppController {
         LibraryApiSetup.setUp(binaryMessenger: messenger, api: LibraryHost(controller: self))
         CloudApiSetup.setUp(binaryMessenger: messenger, api: CloudHost())
         DiagnosticsApiSetup.setUp(binaryMessenger: messenger, api: DiagnosticsHost(log: services.log))
+        PreferencesApiSetup.setUp(binaryMessenger: messenger, api: PreferencesHost())
         events = NativeEvents(binaryMessenger: messenger)
         lastSession = session()
         startPublishing()

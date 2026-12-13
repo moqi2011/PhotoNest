@@ -17,6 +17,8 @@ import 'theme.dart';
 ///
 /// 给了 [selectionBar] 时可以多选：月份右边的“选择”进入，点一张勾选 / 取消，横向拖动连续选择（拖到上下边缘时自动滚动），
 /// 下方是 [selectionBar] 画的工具栏（操作完成后调用 done 退出选择）。
+///
+/// 每行张数由 [zoom] 决定（手机竖屏每行几张，宽屏按比例多放），两指捏合时调用 [onZoom]，手指下的照片保持在原处。
 class TimelineGrid extends StatefulWidget {
   const TimelineGrid({
     super.key,
@@ -32,6 +34,8 @@ class TimelineGrid extends StatefulWidget {
     this.pendingBuilder,
     this.empty,
     this.selectionBar,
+    this.zoom = 3,
+    this.onZoom,
   });
 
   /// 照片总数（含还没加载的）
@@ -66,6 +70,12 @@ class TimelineGrid extends StatefulWidget {
   /// 多选时下方工具栏的按钮：selected 是选中的照片（按选择的先后），done 退出选择
   final List<Widget> Function(BuildContext context, List<CloudAsset> selected, VoidCallback done)? selectionBar;
 
+  /// 手机竖屏每行几张
+  final int zoom;
+
+  /// 捏合：closer 是两指靠近（每行更多张）
+  final void Function({required bool closer})? onZoom;
+
   @override
   State<TimelineGrid> createState() => _TimelineGridState();
 }
@@ -92,6 +102,14 @@ class _TimelineGridState extends State<TimelineGrid> {
   /// 拖动选择时把位置换成格子：当前的布局
   _Geometry? _geometry;
 
+  /// 捏合：按下的手指、两指开始时的距离、这次捏合是否已经切换过
+  final _pointers = <int, Offset>{};
+  double? _pinchStart;
+  var _pinchDone = false;
+
+  /// 切换每行张数后要保持在原处的照片：按时间从旧到新的序号、在屏幕上的高度
+  (int, double)? _zoomAnchor;
+
   static const spacing = 2.0;
   static const _toolbarHeight = 50.0;
   static const _titleHeight = 80.0;
@@ -108,6 +126,64 @@ class _TimelineGridState extends State<TimelineGrid> {
   int get _total => widget.count + widget.pendingCount;
 
   bool get _selecting => _selected != null;
+
+  bool get _pinching => _pointers.length >= 2;
+
+  void _pointerDown(PointerDownEvent event) {
+    if (widget.onZoom == null) return;
+    _pointers[event.pointer] = event.localPosition;
+    if (_pointers.length == 2) {
+      final [a, b] = _pointers.values.toList();
+      _pinchStart = (a - b).distance;
+      _pinchDone = false;
+      setState(() {}); // 捏合时不滚动
+    }
+  }
+
+  void _pointerMove(PointerMoveEvent event) {
+    if (!_pointers.containsKey(event.pointer)) return;
+    _pointers[event.pointer] = event.localPosition;
+    final start = _pinchStart;
+    if (_pointers.length != 2 || start == null || start == 0 || _pinchDone) return;
+    final [a, b] = _pointers.values.toList();
+    final ratio = (a - b).distance / start;
+    if (ratio > 0.8 && ratio < 1.25) return;
+    _pinchDone = true;
+    final focal = (a + b) / 2;
+    final chrono = _rowChronoAt(focal);
+    if (chrono != null) _zoomAnchor = (chrono, focal.dy);
+    HapticFeedback.selectionClick();
+    widget.onZoom!(closer: ratio <= 0.8);
+  }
+
+  void _pointerUp(PointerEvent event) {
+    if (_pointers.remove(event.pointer) == null) return;
+    if (_pointers.length < 2 && _pinchStart != null) {
+      _pinchStart = null;
+      setState(() {});
+    }
+  }
+
+  /// 位置所在那一行的第一张（按时间从旧到新）
+  int? _rowChronoAt(Offset local) {
+    final g = _geometry;
+    if (g == null || !_scroll.hasClients) return null;
+    final fromBottom = g.viewportHeight - local.dy + _scroll.offset - g.bottomPadding;
+    final rowFromBottom = (fromBottom / g.extent).floor().clamp(0, g.rows - 1);
+    return (g.rows - 1 - rowFromBottom) * g.columns;
+  }
+
+  /// 切换每行张数后：把 [_zoomAnchor] 那张所在的行滚回手指下
+  void _restoreAnchor() {
+    final anchor = _zoomAnchor;
+    final g = _geometry;
+    _zoomAnchor = null;
+    if (anchor == null || g == null || !_scroll.hasClients) return;
+    final (chrono, dy) = anchor;
+    final rowFromBottom = g.rows - 1 - chrono ~/ g.columns;
+    final offset = g.bottomPadding + rowFromBottom * g.extent + g.extent / 2 - (g.viewportHeight - dy);
+    _scroll.jumpTo(offset.clamp(0.0, _scroll.position.maxScrollExtent));
+  }
 
   void _startSelecting() => setState(() => _selected = {});
 
@@ -229,7 +305,7 @@ class _TimelineGridState extends State<TimelineGrid> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final columns = math.max(3, (width / 130).floor());
+        final columns = math.max(widget.zoom, (width / (390 / widget.zoom)).round());
         final side = (width - (columns - 1) * spacing) / columns;
         final extent = side + spacing;
         final total = _total;
@@ -251,7 +327,9 @@ class _TimelineGridState extends State<TimelineGrid> {
         }
 
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) updateTop();
+          if (!mounted) return;
+          if (_zoomAnchor != null) _restoreAnchor();
+          updateTop();
         });
         final grid = NotificationListener<ScrollNotification>(
           onNotification: (_) {
@@ -261,6 +339,7 @@ class _TimelineGridState extends State<TimelineGrid> {
           child: CustomScrollView(
             controller: _scroll,
             reverse: true,
+            physics: _pinching ? const NeverScrollableScrollPhysics() : null,
             slivers: [
               SliverPadding(padding: EdgeInsets.only(bottom: bottomPadding)),
               SliverFixedExtentList.builder(
@@ -273,40 +352,46 @@ class _TimelineGridState extends State<TimelineGrid> {
             ],
           ),
         );
-        return Stack(
-          children: [
-            if (_selecting)
-              // 横向开始的拖动是连续选择（之后可以上下拖），竖向的仍是滚动
-              RawGestureDetector(
-                key: const ValueKey('grid-drag-select'),
-                gestures: {
-                  HorizontalDragGestureRecognizer:
-                      GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
-                        HorizontalDragGestureRecognizer.new,
-                        (r) => r
-                          ..onStart = _dragStart
-                          ..onUpdate = _dragUpdate
-                          ..onEnd = ((_) => _dragEnd())
-                          ..onCancel = _dragEnd,
-                      ),
-                },
-                child: grid,
-              )
-            else
-              grid,
-            _header(context, topInset, padding.top, hasBar),
-            if (_selected case final selected?)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _SelectionToolbar(
-                  height: _toolbarHeight,
-                  bottomInset: padding.bottom,
-                  children: widget.selectionBar!(context, selected.values.toList(), _stopSelecting),
+        return Listener(
+          onPointerDown: _pointerDown,
+          onPointerMove: _pointerMove,
+          onPointerUp: _pointerUp,
+          onPointerCancel: _pointerUp,
+          child: Stack(
+            children: [
+              if (_selecting)
+                // 横向开始的拖动是连续选择（之后可以上下拖），竖向的仍是滚动
+                RawGestureDetector(
+                  key: const ValueKey('grid-drag-select'),
+                  gestures: {
+                    HorizontalDragGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
+                          HorizontalDragGestureRecognizer.new,
+                          (r) => r
+                            ..onStart = _dragStart
+                            ..onUpdate = _dragUpdate
+                            ..onEnd = ((_) => _dragEnd())
+                            ..onCancel = _dragEnd,
+                        ),
+                  },
+                  child: grid,
+                )
+              else
+                grid,
+              _header(context, topInset, padding.top, hasBar),
+              if (_selected case final selected?)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _SelectionToolbar(
+                    height: _toolbarHeight,
+                    bottomInset: padding.bottom,
+                    children: widget.selectionBar!(context, selected.values.toList(), _stopSelecting),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         );
       },
     );

@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photonest/app.dart';
+import 'package:photonest/common/timeline_grid.dart';
 import 'package:photonest/native/bridge.dart';
 import 'package:photonest/native/fake.dart';
 import 'package:photonest/albums/add_photos_sheet.dart';
 import 'package:photonest/albums/album_page.dart';
+import 'package:photonest/albums/tiles.dart';
 import 'package:photonest/settings/settings_page.dart';
 import 'package:photonest/state.dart';
 import 'package:photonest/viewer/viewer_page.dart';
@@ -53,6 +55,7 @@ Future<(NativeBridge, StubSession)> pumpApp(
     cloud: fake.cloud,
     library: fake.library,
     diagnostics: fake.diagnostics,
+    preferences: fake.preferences,
     events: fake.events,
   );
   await tester.pumpWidget(
@@ -437,6 +440,42 @@ void main() {
     // 照片仍在图库中
     expect((await native.cloud.assetDetail('asset-210')).albums, isEmpty);
     await tester.pumpAndSettle(const Duration(seconds: 2));
+  });
+
+  testWidgets('网格捏合：每行 3 → 5 → 9 张，再放大回来；记住上次的', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    double side() => tester.getSize(find.byType(CloudThumbnail).first).width;
+    Future<void> pinch(double from, double to) async {
+      final center = tester.getCenter(find.byType(TimelineGrid));
+      final a = await tester.startGesture(center - Offset(from, 0));
+      final b = await tester.startGesture(center + Offset(from, 0));
+      for (var i = 1; i <= 5; i++) {
+        final d = from + (to - from) * i / 5;
+        await a.moveTo(center - Offset(d, 0));
+        await b.moveTo(center + Offset(d, 0));
+        await tester.pump();
+      }
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+    }
+
+    // 测试窗口 800 宽：每行 3 张的密度是 6 列
+    final three = side();
+    expect(three, closeTo((800 - 5 * 2) / 6, 0.5));
+    await pinch(150, 60); // 两指靠近：每行更多张
+    expect(side(), lessThan(three));
+    expect((native.preferences as FakePreferencesApi).values['gridColumns'], 5);
+    await pinch(150, 60);
+    expect((native.preferences as FakePreferencesApi).values['gridColumns'], 9);
+    await pinch(150, 60); // 已经最小，不再变
+    expect((native.preferences as FakePreferencesApi).values['gridColumns'], 9);
+    // 最新的一张仍在屏幕上
+    expect(find.byKey(const ValueKey('asset-228')), findsOneWidget);
+    await pinch(60, 150);
+    await pinch(60, 150);
+    expect(side(), closeTo(three, 0.5));
   });
 
   testWidgets('大图工具栏：收藏、详情、删除后可以撤销', (tester) async {

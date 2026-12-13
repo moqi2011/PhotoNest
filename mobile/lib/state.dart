@@ -153,6 +153,35 @@ final gridRangeProvider = FutureProvider.autoDispose.family<List<GridItem>, (int
   return (await ref.watch(nativeProvider).backup.items(offset, count, notBackedUp)).items;
 });
 
+/// 图库与相册网格每行几张（手机竖屏的张数，宽屏按比例多放）：捏合在 3 / 5 / 9 之间切换，记住上次的
+final gridZoomProvider = NotifierProvider<GridZoom, int>(GridZoom.new);
+
+class GridZoom extends Notifier<int> {
+  static const levels = [3, 5, 9];
+  static const _key = 'gridColumns';
+  var _changed = false;
+
+  @override
+  int build() {
+    unawaited(_load());
+    return levels.first;
+  }
+
+  Future<void> _load() async {
+    final saved = await ref.read(nativeProvider).preferences.intValue(_key);
+    if (!_changed && saved != null && levels.contains(saved)) state = saved;
+  }
+
+  /// 捏合：[closer] 是两指靠近（每行更多张）
+  void step({required bool closer}) {
+    final i = levels.indexOf(state) + (closer ? 1 : -1);
+    if (i < 0 || i >= levels.length) return;
+    _changed = true;
+    state = levels[i];
+    unawaited(ref.read(nativeProvider).preferences.setIntValue(_key, state));
+  }
+}
+
 /// 云端图片的磁盘缓存；启动后清理一次超出上限的
 final imageStoreProvider = Provider<ImageStore>((ref) {
   final store = ImageStore(ref.watch(nativeProvider).cloud.cacheDirectory());

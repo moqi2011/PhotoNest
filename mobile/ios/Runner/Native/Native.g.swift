@@ -2352,6 +2352,51 @@ class DiagnosticsApiSetup {
     }
   }
 }
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol PreferencesApi {
+  func intValue(key: String) throws -> Int64?
+  func setIntValue(key: String, value: Int64) throws
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class PreferencesApiSetup {
+  static var codec: FlutterStandardMessageCodec { NativePigeonCodec.shared }
+  /// Sets up an instance of `PreferencesApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: PreferencesApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    let intValueChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.PreferencesApi.intValue\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      intValueChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let keyArg = args[0] as! String
+        do {
+          let result = try api.intValue(key: keyArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      intValueChannel.setMessageHandler(nil)
+    }
+    let setIntValueChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.PreferencesApi.setIntValue\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setIntValueChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let keyArg = args[0] as! String
+        let valueArg = args[1] as! Int64
+        do {
+          try api.setIntValue(key: keyArg, value: valueArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setIntValueChannel.setMessageHandler(nil)
+    }
+  }
+}
 
 /// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
 protocol NativeEventsProtocol {

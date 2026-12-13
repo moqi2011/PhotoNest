@@ -32,8 +32,20 @@ NativeBridge fakeNative({Dio? dio, Duration tick = const Duration(milliseconds: 
       },
     ),
     diagnostics: FakeDiagnosticsApi(log),
+    preferences: FakePreferencesApi(),
     events: events,
   );
+}
+
+/// 界面偏好：只在内存中
+class FakePreferencesApi extends PreferencesApi {
+  final values = <String, int>{};
+
+  @override
+  Future<int?> intValue(String key) async => values[key];
+
+  @override
+  Future<void> setIntValue(String key, int value) async => values[key] = value;
 }
 
 PlatformException _error(String code, String message) => PlatformException(code: code, message: message);

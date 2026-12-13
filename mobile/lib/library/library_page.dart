@@ -47,6 +47,8 @@ class LibraryPage extends ConsumerWidget {
                 subtitle: '${state.total} 项',
                 onTap: (context, index) => openViewer(context, const LibrarySource(), index),
                 selectionBar: (context, selected, done) => selectionActions(context, ref, selected, done),
+                zoom: ref.watch(gridZoomProvider),
+                onZoom: ref.read(gridZoomProvider.notifier).step,
               ),
       ),
     );
