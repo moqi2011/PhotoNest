@@ -357,6 +357,69 @@ class CloudAsset {
   String? localIdentifier;
 }
 
+/// 照片所在的相册
+class AlbumRefData {
+  AlbumRefData({required this.id, required this.title});
+
+  String id;
+  String title;
+}
+
+/// 一张照片的详情（大图的“详情”）
+class AssetDetailData {
+  AssetDetailData({
+    required this.id,
+    required this.filename,
+    this.fileSize,
+    required this.takenAtMs,
+    this.tzOffsetMinutes,
+    required this.cameraMake,
+    required this.cameraModel,
+    required this.lensModel,
+    this.fNumber,
+    this.exposureTime,
+    this.iso,
+    this.focalLength,
+    this.focalLength35,
+    this.width,
+    this.height,
+    this.latitude,
+    this.longitude,
+    required this.albums,
+    required this.note,
+    required this.isFavorite,
+  });
+
+  String id;
+
+  /// 原始文件名与大小（原图，Live Photo 不含视频）
+  String filename;
+  int? fileSize;
+  int takenAtMs;
+
+  /// 拍摄地时区（分钟），不知道时 null
+  int? tzOffsetMinutes;
+  String cameraMake;
+  String cameraModel;
+  String lensModel;
+
+  /// EXIF：光圈、快门（秒）、ISO、焦距、等效 35mm 焦距
+  double? fNumber;
+  double? exposureTime;
+  int? iso;
+  double? focalLength;
+  double? focalLength35;
+  int? width;
+  int? height;
+  double? latitude;
+  double? longitude;
+  List<AlbumRefData> albums;
+
+  /// 备注（服务端的 description；Swift 里 description 与 NSObject 冲突）
+  String note;
+  bool isFavorite;
+}
+
 /// 图库中一个月的照片数量
 class CloudBucket {
   CloudBucket({required this.year, required this.month, required this.count});
@@ -401,6 +464,22 @@ abstract class CloudApi {
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   @async
   int removeAssets(String albumId, List<String> assetIds);
+
+  /// 照片详情。不存在（已删除）时抛出 not_found
+  @async
+  AssetDetailData assetDetail(String assetId);
+
+  /// 收藏 / 取消收藏。有照片不存在时整批不执行，抛出 not_found；返回改动的数量
+  @async
+  int setFavorite(List<String> assetIds, bool favorite);
+
+  /// 删除（进服务端的回收站，可以恢复）。有照片不存在时整批不执行，抛出 not_found；返回删除的数量
+  @async
+  int deleteAssets(List<String> assetIds);
+
+  /// 从回收站恢复（删除后的“撤销”）
+  @async
+  int restoreAssets(List<String> assetIds);
 
   /// 云端图片的磁盘缓存目录（系统空间不足时可能被清理）
   String cacheDirectory();

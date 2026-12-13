@@ -311,6 +311,31 @@ public actor ServerConnection {
         return true
     }
 
+    /// 一张照片的详情（拍摄参数、文件、所在相册）；不存在或不是自己的时返回 nil
+    public func assetDetail(_ assetID: String) async throws -> Components.Schemas.AssetDetail? {
+        let output = try await authorized.assetsRetrieve(path: .init(id: assetID))
+        switch output {
+        case .ok(let ok): return try ok.body.json
+        case .undocumented(statusCode: 404, _): return nil
+        default: throw unexpected("读取照片详情", output)
+        }
+    }
+
+    /// 批量收藏 / 取消收藏 / 删除（进回收站）。有照片不存在时整批不执行，返回 nil；否则返回改动的数量
+    public func batch(_ action: Components.Schemas.BatchActionEnum, assetIDs: [String]) async throws -> Int? {
+        var updated = 0
+        for start in stride(from: 0, to: assetIDs.count, by: 1000) {
+            let ids = Array(assetIDs[start..<min(start + 1000, assetIDs.count)])
+            let output = try await authorized.assetsBatchCreate(body: .json(.init(action: action, assetIds: ids)))
+            switch output {
+            case .ok(let ok): updated += try ok.body.json.updated
+            case .undocumented(statusCode: 404, _): return nil
+            default: throw unexpected("修改照片", output)
+            }
+        }
+        return updated
+    }
+
     public func upload(id: String) async throws -> Components.Schemas.UploadSession {
         let output = try await authorized.uploadsRetrieve(path: .init(id: id))
         guard case .ok(let ok) = output else { throw unexpected("查询上传会话", output) }
@@ -357,4 +382,17 @@ struct BearerMiddleware: ClientMiddleware {
 /// 中间件对连接的弱引用：只在初始化时写一次，之后只读
 final class ConnectionReference: @unchecked Sendable {
     weak var connection: ServerConnection?
+}
+
+extension OpenAPIValueContainer {
+    /// EXIF 等 JSON 对象中的一个数值（整数、小数或数字字符串），没有或不是数值时 nil
+    public func number(_ key: String) -> Double? {
+        guard let object = value as? [String: (any Sendable)?] else { return nil }
+        switch object[key] ?? nil {
+        case let v as Double: return v
+        case let v as Int: return Double(v)
+        case let v as String: return Double(v)
+        default: return nil
+        }
+    }
 }

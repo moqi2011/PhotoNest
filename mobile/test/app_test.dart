@@ -301,6 +301,39 @@ void main() {
     expect(find.byKey(const ValueKey('slide-asset-157')), findsOneWidget);
   });
 
+  testWidgets('大图工具栏：收藏、详情、删除后可以撤销', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asset-228')));
+    await tester.pumpAndSettle();
+
+    // 收藏：图标变实心，网格上出现角标（关闭大图后看）
+    await tester.tap(find.byKey(const ValueKey('viewer-favorite')));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(CupertinoIcons.heart_fill), findsWidgets);
+    expect((await native.cloud.assetDetail('asset-228')).isFavorite, isTrue);
+
+    // 详情
+    await tester.tap(find.byKey(const ValueKey('viewer-info')));
+    await tester.pumpAndSettle();
+    expect(find.text('IMG_0228.HEIC'), findsOneWidget);
+    expect(find.text('Apple iPhone 16 Pro'), findsOneWidget);
+    expect(find.text('ƒ/1.78 · 1/120 s · ISO 50 · 24 mm'), findsOneWidget);
+    expect(find.text('18.2528° N, 109.5119° E'), findsOneWidget);
+    await tapText(tester, '完成');
+
+    // 删除：确认后从图库移除，显示下一张；撤销后回来
+    await tester.tap(find.byKey(const ValueKey('viewer-delete')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '删除照片');
+    expect(find.byKey(const ValueKey('slide-asset-227')), findsOneWidget);
+    expect(find.text('226 项'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('undo')));
+    await tester.pumpAndSettle();
+    expect(find.text('227 项'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('视频：点播放才加载原视频（带 Token），可暂停；翻到别的页时停止', (tester) async {
     final video = FakeVideoPlayer.install();
     await pumpApp(tester, session: session);

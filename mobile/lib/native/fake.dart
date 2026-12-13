@@ -592,8 +592,8 @@ class FakeCloudApi extends CloudApi {
 
   static int _number(String assetId) => int.parse(assetId.substring('asset-'.length));
 
-  /// 新拍的在前
-  List<String> _sorted(String albumId) => _newestFirst(_members[albumId]!);
+  /// 相册中的照片（不含回收站中的），新拍的在前
+  List<String> _sorted(String albumId) => _newestFirst(_members[albumId]!.where((id) => !trash.contains(id)));
 
   @override
   Future<List<CloudAlbum>> albums() async => [
@@ -601,9 +601,9 @@ class FakeCloudApi extends CloudApi {
       CloudAlbum(
         id: id,
         title: _titles[id]!,
-        assetCount: _members[id]!.length,
-        coverAssetId: _members[id]!.isEmpty ? null : _sorted(id).first,
-        coverLocalIdentifier: _members[id]!.isEmpty ? null : 'fake/${_number(_sorted(id).first)}',
+        assetCount: _sorted(id).length,
+        coverAssetId: _sorted(id).firstOrNull,
+        coverLocalIdentifier: _sorted(id).isEmpty ? null : 'fake/${_number(_sorted(id).first)}',
       ),
   ];
 
@@ -619,17 +619,85 @@ class FakeCloudApi extends CloudApi {
       _members[albumId] ?? (throw PlatformException(code: 'not_found', message: '相册已不存在'));
 
   @override
-  Future<List<String>> albumAssetIds(String albumId) async => _album(albumId).toList();
+  Future<List<String>> albumAssetIds(String albumId) async {
+    _album(albumId);
+    return _sorted(albumId);
+  }
 
   @override
-  Future<CloudAssetPage> albumAssets(String albumId, String? cursor) async =>
-      _page(_newestFirst(_album(albumId)), cursor);
+  Future<CloudAssetPage> albumAssets(String albumId, String? cursor) async {
+    _album(albumId);
+    return _page(_sorted(albumId), cursor);
+  }
 
   @override
   Future<int> removeAssets(String albumId, List<String> assetIds) async {
     _album(albumId).removeAll(assetIds);
     onRemoved?.call(albumId, assetIds);
     return assetIds.length;
+  }
+
+  /// 删除了的（在回收站中）
+  final trash = <String>{};
+
+  @override
+  Future<AssetDetailData> assetDetail(String assetId) async {
+    if (!_library.contains(assetId)) throw PlatformException(code: 'not_found', message: '照片已不存在');
+    final asset = _asset(assetId);
+    final number = _number(assetId);
+    return AssetDetailData(
+      id: assetId,
+      filename: 'IMG_${number.toString().padLeft(4, '0')}.${asset.mediaType == 'video' ? 'MOV' : 'HEIC'}',
+      fileSize: 2400000 + number * 1000,
+      takenAtMs: asset.takenAtMs,
+      tzOffsetMinutes: 480,
+      cameraMake: 'Apple',
+      cameraModel: 'iPhone 16 Pro',
+      lensModel: 'iPhone 16 Pro back triple camera 6.765mm f/1.78',
+      fNumber: 1.78,
+      exposureTime: 1 / 120,
+      iso: 50,
+      focalLength: 6.765,
+      focalLength35: 24,
+      width: asset.width,
+      height: asset.height,
+      latitude: number.isEven ? 18.2528 : null,
+      longitude: number.isEven ? 109.5119 : null,
+      albums: [
+        for (final id in _titles.keys)
+          if (_members[id]!.contains(assetId)) AlbumRefData(id: id, title: _titles[id]!),
+      ],
+      note: '',
+      isFavorite: favorites.contains(assetId),
+    );
+  }
+
+  void _requireAll(List<String> ids) {
+    if (!ids.every(_library.contains)) throw PlatformException(code: 'not_found', message: '照片已不存在');
+  }
+
+  @override
+  Future<int> setFavorite(List<String> assetIds, bool favorite) async {
+    _requireAll(assetIds);
+    favorite ? favorites.addAll(assetIds) : favorites.removeAll(assetIds);
+    return assetIds.length;
+  }
+
+  /// 删除：从图库与所有相册中移除（服务端的相册成员关系保留，恢复后回来）
+  @override
+  Future<int> deleteAssets(List<String> assetIds) async {
+    _requireAll(assetIds);
+    _library.removeAll(assetIds);
+    trash.addAll(assetIds);
+    return assetIds.length;
+  }
+
+  @override
+  Future<int> restoreAssets(List<String> assetIds) async {
+    final restoring = assetIds.where(trash.contains).toList();
+    trash.removeAll(restoring);
+    _library.addAll(restoring);
+    return restoring.length;
   }
 
   @override

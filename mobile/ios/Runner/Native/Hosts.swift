@@ -193,6 +193,41 @@ final class CloudHost: CloudApi {
         }
     }
 
+    func assetDetail(assetId: String) async throws -> AssetDetailData {
+        let detail: Components.Schemas.AssetDetail?
+        do {
+            detail = try await connection().assetDetail(assetId)
+        } catch {
+            throw nativeError(error)
+        }
+        guard let detail else { throw NativeError(code: "not_found", message: "照片已不存在", details: nil) }
+        return AssetDetailData(detail)
+    }
+
+    func setFavorite(assetIds: [String], favorite: Bool) async throws -> Int64 {
+        try await batch(favorite ? .favorite : .unfavorite, assetIds, log: favorite ? "收藏" : "取消收藏")
+    }
+
+    func deleteAssets(assetIds: [String]) async throws -> Int64 {
+        try await batch(.delete, assetIds, log: "删除")
+    }
+
+    func restoreAssets(assetIds: [String]) async throws -> Int64 {
+        try await batch(.restore, assetIds, log: "恢复")
+    }
+
+    private func batch(_ action: Components.Schemas.BatchActionEnum, _ ids: [String], log: String) async throws -> Int64 {
+        let updated: Int?
+        do {
+            updated = try await connection().batch(action, assetIDs: ids)
+        } catch {
+            throw nativeError(error)
+        }
+        guard let updated else { throw NativeError(code: "not_found", message: "照片已不存在", details: nil) }
+        await AppServices.shared.log.write("\(log) \(ids.count) 项")
+        return Int64(updated)
+    }
+
     func cacheDirectory() throws -> String {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let directory = caches.appendingPathComponent("PhotoNest/images", isDirectory: true)
@@ -240,6 +275,23 @@ extension CloudAsset {
             thumbUrl: urls.thumb, previewUrl: urls.preview, liveUrl: urls.live, thumbhash: asset.thumbhash,
             width: asset.width.map(Int64.init), height: asset.height.map(Int64.init), isFavorite: asset.isFavorite,
             subtypes: asset.subtypes, localIdentifier: localIdentifier)
+    }
+}
+
+extension AssetDetailData {
+    init(_ d: Components.Schemas.AssetDetail) {
+        func number(_ key: String) -> Double? { d.exif.number(key) }
+        let original = d.files.first { $0.role == "original" }
+        self.init(
+            id: d.id, filename: d.originalFilename, fileSize: original.map { Int64($0.size) },
+            takenAtMs: Int64(d.takenAt.timeIntervalSince1970 * 1000), tzOffsetMinutes: d.takenTzOffset.map(Int64.init),
+            cameraMake: d.cameraMake, cameraModel: d.cameraModel, lensModel: d.lensModel,
+            fNumber: number("FNumber"), exposureTime: number("ExposureTime"), iso: number("ISO").map { Int64($0) },
+            focalLength: number("FocalLength"), focalLength35: number("FocalLengthIn35mmFormat"),
+            width: d.width.map(Int64.init), height: d.height.map(Int64.init),
+            latitude: d.location?.value1.lat, longitude: d.location?.value1.lon,
+            albums: d.albums.map { AlbumRefData(id: $0.id, title: $0.title) }, note: d.description,
+            isFavorite: d.isFavorite)
     }
 }
 

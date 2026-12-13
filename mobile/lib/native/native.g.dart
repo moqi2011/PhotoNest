@@ -1017,6 +1017,214 @@ class CloudAsset {
   }
 }
 
+/// 照片所在的相册
+class AlbumRefData {
+  AlbumRefData({required this.id, required this.title});
+
+  String id;
+
+  String title;
+
+  List<Object?> _toList() {
+    return <Object?>[id, title];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static AlbumRefData decode(Object result) {
+    result as List<Object?>;
+    return AlbumRefData(id: result[0]! as String, title: result[1]! as String);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! AlbumRefData || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) && _deepEquals(title, other.title);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'AlbumRefData(id: $id, title: $title)';
+  }
+}
+
+/// 一张照片的详情（大图的“详情”）
+class AssetDetailData {
+  AssetDetailData({
+    required this.id,
+    required this.filename,
+    this.fileSize,
+    required this.takenAtMs,
+    this.tzOffsetMinutes,
+    required this.cameraMake,
+    required this.cameraModel,
+    required this.lensModel,
+    this.fNumber,
+    this.exposureTime,
+    this.iso,
+    this.focalLength,
+    this.focalLength35,
+    this.width,
+    this.height,
+    this.latitude,
+    this.longitude,
+    required this.albums,
+    required this.note,
+    required this.isFavorite,
+  });
+
+  String id;
+
+  /// 原始文件名与大小（原图，Live Photo 不含视频）
+  String filename;
+
+  int? fileSize;
+
+  int takenAtMs;
+
+  /// 拍摄地时区（分钟），不知道时 null
+  int? tzOffsetMinutes;
+
+  String cameraMake;
+
+  String cameraModel;
+
+  String lensModel;
+
+  /// EXIF：光圈、快门（秒）、ISO、焦距、等效 35mm 焦距
+  double? fNumber;
+
+  double? exposureTime;
+
+  int? iso;
+
+  double? focalLength;
+
+  double? focalLength35;
+
+  int? width;
+
+  int? height;
+
+  double? latitude;
+
+  double? longitude;
+
+  List<AlbumRefData> albums;
+
+  /// 备注（服务端的 description；Swift 里 description 与 NSObject 冲突）
+  String note;
+
+  bool isFavorite;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      id,
+      filename,
+      fileSize,
+      takenAtMs,
+      tzOffsetMinutes,
+      cameraMake,
+      cameraModel,
+      lensModel,
+      fNumber,
+      exposureTime,
+      iso,
+      focalLength,
+      focalLength35,
+      width,
+      height,
+      latitude,
+      longitude,
+      albums,
+      note,
+      isFavorite,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static AssetDetailData decode(Object result) {
+    result as List<Object?>;
+    return AssetDetailData(
+      id: result[0]! as String,
+      filename: result[1]! as String,
+      fileSize: result[2] as int?,
+      takenAtMs: result[3]! as int,
+      tzOffsetMinutes: result[4] as int?,
+      cameraMake: result[5]! as String,
+      cameraModel: result[6]! as String,
+      lensModel: result[7]! as String,
+      fNumber: result[8] as double?,
+      exposureTime: result[9] as double?,
+      iso: result[10] as int?,
+      focalLength: result[11] as double?,
+      focalLength35: result[12] as double?,
+      width: result[13] as int?,
+      height: result[14] as int?,
+      latitude: result[15] as double?,
+      longitude: result[16] as double?,
+      albums: (result[17]! as List<Object?>).cast<AlbumRefData>(),
+      note: result[18]! as String,
+      isFavorite: result[19]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! AssetDetailData || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(filename, other.filename) &&
+        _deepEquals(fileSize, other.fileSize) &&
+        _deepEquals(takenAtMs, other.takenAtMs) &&
+        _deepEquals(tzOffsetMinutes, other.tzOffsetMinutes) &&
+        _deepEquals(cameraMake, other.cameraMake) &&
+        _deepEquals(cameraModel, other.cameraModel) &&
+        _deepEquals(lensModel, other.lensModel) &&
+        _deepEquals(fNumber, other.fNumber) &&
+        _deepEquals(exposureTime, other.exposureTime) &&
+        _deepEquals(iso, other.iso) &&
+        _deepEquals(focalLength, other.focalLength) &&
+        _deepEquals(focalLength35, other.focalLength35) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height) &&
+        _deepEquals(latitude, other.latitude) &&
+        _deepEquals(longitude, other.longitude) &&
+        _deepEquals(albums, other.albums) &&
+        _deepEquals(note, other.note) &&
+        _deepEquals(isFavorite, other.isFavorite);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'AssetDetailData(id: $id, filename: $filename, fileSize: $fileSize, takenAtMs: $takenAtMs, tzOffsetMinutes: $tzOffsetMinutes, cameraMake: $cameraMake, cameraModel: $cameraModel, lensModel: $lensModel, fNumber: $fNumber, exposureTime: $exposureTime, iso: $iso, focalLength: $focalLength, focalLength35: $focalLength35, width: $width, height: $height, latitude: $latitude, longitude: $longitude, albums: $albums, note: $note, isFavorite: $isFavorite)';
+  }
+}
+
 /// 图库中一个月的照片数量
 class CloudBucket {
   CloudBucket({required this.year, required this.month, required this.count});
@@ -1218,14 +1426,20 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is CloudAsset) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is CloudBucket) {
+    } else if (value is AlbumRefData) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is CloudAssetPage) {
+    } else if (value is AssetDetailData) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumInfo) {
+    } else if (value is CloudBucket) {
       buffer.putUint8(147);
+      writeValue(buffer, value.encode());
+    } else if (value is CloudAssetPage) {
+      buffer.putUint8(148);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumInfo) {
+      buffer.putUint8(149);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1271,10 +1485,14 @@ class _PigeonCodec extends StandardMessageCodec {
       case 144:
         return CloudAsset.decode(readValue(buffer)!);
       case 145:
-        return CloudBucket.decode(readValue(buffer)!);
+        return AlbumRefData.decode(readValue(buffer)!);
       case 146:
-        return CloudAssetPage.decode(readValue(buffer)!);
+        return AssetDetailData.decode(readValue(buffer)!);
       case 147:
+        return CloudBucket.decode(readValue(buffer)!);
+      case 148:
+        return CloudAssetPage.decode(readValue(buffer)!);
+      case 149:
         return AlbumInfo.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1700,6 +1918,78 @@ class CloudApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, assetIds]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// 照片详情。不存在（已删除）时抛出 not_found
+  Future<AssetDetailData> assetDetail(String assetId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.assetDetail$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[assetId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AssetDetailData;
+  }
+
+  /// 收藏 / 取消收藏。有照片不存在时整批不执行，抛出 not_found；返回改动的数量
+  Future<int> setFavorite(List<String> assetIds, bool favorite) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.setFavorite$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[assetIds, favorite]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// 删除（进服务端的回收站，可以恢复）。有照片不存在时整批不执行，抛出 not_found；返回删除的数量
+  Future<int> deleteAssets(List<String> assetIds) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.deleteAssets$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[assetIds]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// 从回收站恢复（删除后的“撤销”）
+  Future<int> restoreAssets(List<String> assetIds) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.restoreAssets$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[assetIds]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,

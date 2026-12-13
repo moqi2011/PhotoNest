@@ -1029,6 +1029,184 @@ struct CloudAsset: Hashable, CustomStringConvertible {
   }
 }
 
+/// 照片所在的相册
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct AlbumRefData: Hashable, CustomStringConvertible {
+  var id: String
+  var title: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> AlbumRefData? {
+    let id = pigeonVar_list[0] as! String
+    let title = pigeonVar_list[1] as! String
+
+    return AlbumRefData(
+      id: id,
+      title: title
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      title,
+    ]
+  }
+  static func == (lhs: AlbumRefData, rhs: AlbumRefData) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.title, rhs.title)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("AlbumRefData")
+    NativePigeonInternal.deepHash(value: id, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: title, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "AlbumRefData(id: \(String(describing: id)), title: \(String(describing: title)))"
+  }
+}
+
+/// 一张照片的详情（大图的“详情”）
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct AssetDetailData: Hashable, CustomStringConvertible {
+  var id: String
+  /// 原始文件名与大小（原图，Live Photo 不含视频）
+  var filename: String
+  var fileSize: Int64? = nil
+  var takenAtMs: Int64
+  /// 拍摄地时区（分钟），不知道时 null
+  var tzOffsetMinutes: Int64? = nil
+  var cameraMake: String
+  var cameraModel: String
+  var lensModel: String
+  /// EXIF：光圈、快门（秒）、ISO、焦距、等效 35mm 焦距
+  var fNumber: Double? = nil
+  var exposureTime: Double? = nil
+  var iso: Int64? = nil
+  var focalLength: Double? = nil
+  var focalLength35: Double? = nil
+  var width: Int64? = nil
+  var height: Int64? = nil
+  var latitude: Double? = nil
+  var longitude: Double? = nil
+  var albums: [AlbumRefData]
+  /// 备注（服务端的 description；Swift 里 description 与 NSObject 冲突）
+  var note: String
+  var isFavorite: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> AssetDetailData? {
+    let id = pigeonVar_list[0] as! String
+    let filename = pigeonVar_list[1] as! String
+    let fileSize: Int64? = nilOrValue(pigeonVar_list[2])
+    let takenAtMs = pigeonVar_list[3] as! Int64
+    let tzOffsetMinutes: Int64? = nilOrValue(pigeonVar_list[4])
+    let cameraMake = pigeonVar_list[5] as! String
+    let cameraModel = pigeonVar_list[6] as! String
+    let lensModel = pigeonVar_list[7] as! String
+    let fNumber: Double? = nilOrValue(pigeonVar_list[8])
+    let exposureTime: Double? = nilOrValue(pigeonVar_list[9])
+    let iso: Int64? = nilOrValue(pigeonVar_list[10])
+    let focalLength: Double? = nilOrValue(pigeonVar_list[11])
+    let focalLength35: Double? = nilOrValue(pigeonVar_list[12])
+    let width: Int64? = nilOrValue(pigeonVar_list[13])
+    let height: Int64? = nilOrValue(pigeonVar_list[14])
+    let latitude: Double? = nilOrValue(pigeonVar_list[15])
+    let longitude: Double? = nilOrValue(pigeonVar_list[16])
+    let albums = pigeonVar_list[17] as! [AlbumRefData]
+    let note = pigeonVar_list[18] as! String
+    let isFavorite = pigeonVar_list[19] as! Bool
+
+    return AssetDetailData(
+      id: id,
+      filename: filename,
+      fileSize: fileSize,
+      takenAtMs: takenAtMs,
+      tzOffsetMinutes: tzOffsetMinutes,
+      cameraMake: cameraMake,
+      cameraModel: cameraModel,
+      lensModel: lensModel,
+      fNumber: fNumber,
+      exposureTime: exposureTime,
+      iso: iso,
+      focalLength: focalLength,
+      focalLength35: focalLength35,
+      width: width,
+      height: height,
+      latitude: latitude,
+      longitude: longitude,
+      albums: albums,
+      note: note,
+      isFavorite: isFavorite
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      id,
+      filename,
+      fileSize,
+      takenAtMs,
+      tzOffsetMinutes,
+      cameraMake,
+      cameraModel,
+      lensModel,
+      fNumber,
+      exposureTime,
+      iso,
+      focalLength,
+      focalLength35,
+      width,
+      height,
+      latitude,
+      longitude,
+      albums,
+      note,
+      isFavorite,
+    ]
+  }
+  static func == (lhs: AssetDetailData, rhs: AssetDetailData) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.filename, rhs.filename) && NativePigeonInternal.deepEquals(lhs.fileSize, rhs.fileSize) && NativePigeonInternal.deepEquals(lhs.takenAtMs, rhs.takenAtMs) && NativePigeonInternal.deepEquals(lhs.tzOffsetMinutes, rhs.tzOffsetMinutes) && NativePigeonInternal.deepEquals(lhs.cameraMake, rhs.cameraMake) && NativePigeonInternal.deepEquals(lhs.cameraModel, rhs.cameraModel) && NativePigeonInternal.deepEquals(lhs.lensModel, rhs.lensModel) && NativePigeonInternal.deepEquals(lhs.fNumber, rhs.fNumber) && NativePigeonInternal.deepEquals(lhs.exposureTime, rhs.exposureTime) && NativePigeonInternal.deepEquals(lhs.iso, rhs.iso) && NativePigeonInternal.deepEquals(lhs.focalLength, rhs.focalLength) && NativePigeonInternal.deepEquals(lhs.focalLength35, rhs.focalLength35) && NativePigeonInternal.deepEquals(lhs.width, rhs.width) && NativePigeonInternal.deepEquals(lhs.height, rhs.height) && NativePigeonInternal.deepEquals(lhs.latitude, rhs.latitude) && NativePigeonInternal.deepEquals(lhs.longitude, rhs.longitude) && NativePigeonInternal.deepEquals(lhs.albums, rhs.albums) && NativePigeonInternal.deepEquals(lhs.note, rhs.note) && NativePigeonInternal.deepEquals(lhs.isFavorite, rhs.isFavorite)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("AssetDetailData")
+    NativePigeonInternal.deepHash(value: id, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: filename, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: fileSize, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: takenAtMs, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: tzOffsetMinutes, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: cameraMake, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: cameraModel, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: lensModel, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: fNumber, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: exposureTime, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: iso, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: focalLength, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: focalLength35, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: width, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: height, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: latitude, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: longitude, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: albums, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: note, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: isFavorite, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "AssetDetailData(id: \(String(describing: id)), filename: \(String(describing: filename)), fileSize: \(String(describing: fileSize)), takenAtMs: \(String(describing: takenAtMs)), tzOffsetMinutes: \(String(describing: tzOffsetMinutes)), cameraMake: \(String(describing: cameraMake)), cameraModel: \(String(describing: cameraModel)), lensModel: \(String(describing: lensModel)), fNumber: \(String(describing: fNumber)), exposureTime: \(String(describing: exposureTime)), iso: \(String(describing: iso)), focalLength: \(String(describing: focalLength)), focalLength35: \(String(describing: focalLength35)), width: \(String(describing: width)), height: \(String(describing: height)), latitude: \(String(describing: latitude)), longitude: \(String(describing: longitude)), albums: \(String(describing: albums)), note: \(String(describing: note)), isFavorite: \(String(describing: isFavorite)))"
+  }
+}
+
 /// 图库中一个月的照片数量
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -1220,10 +1398,14 @@ private class NativePigeonCodecReader: FlutterStandardReader {
     case 144:
       return CloudAsset.fromList(self.readValue() as! [Any?])
     case 145:
-      return CloudBucket.fromList(self.readValue() as! [Any?])
+      return AlbumRefData.fromList(self.readValue() as! [Any?])
     case 146:
-      return CloudAssetPage.fromList(self.readValue() as! [Any?])
+      return AssetDetailData.fromList(self.readValue() as! [Any?])
     case 147:
+      return CloudBucket.fromList(self.readValue() as! [Any?])
+    case 148:
+      return CloudAssetPage.fromList(self.readValue() as! [Any?])
+    case 149:
       return AlbumInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1281,14 +1463,20 @@ private class NativePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? CloudAsset {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? CloudBucket {
+    } else if let value = value as? AlbumRefData {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? CloudAssetPage {
+    } else if let value = value as? AssetDetailData {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? AlbumInfo {
+    } else if let value = value as? CloudBucket {
       super.writeByte(147)
+      super.writeValue(value.toList())
+    } else if let value = value as? CloudAssetPage {
+      super.writeByte(148)
+      super.writeValue(value.toList())
+    } else if let value = value as? AlbumInfo {
+      super.writeByte(149)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1640,6 +1828,14 @@ protocol CloudApi {
   func libraryAssets(cursor: String?) async throws -> CloudAssetPage
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   func removeAssets(albumId: String, assetIds: [String]) async throws -> Int64
+  /// 照片详情。不存在（已删除）时抛出 not_found
+  func assetDetail(assetId: String) async throws -> AssetDetailData
+  /// 收藏 / 取消收藏。有照片不存在时整批不执行，抛出 not_found；返回改动的数量
+  func setFavorite(assetIds: [String], favorite: Bool) async throws -> Int64
+  /// 删除（进服务端的回收站，可以恢复）。有照片不存在时整批不执行，抛出 not_found；返回删除的数量
+  func deleteAssets(assetIds: [String]) async throws -> Int64
+  /// 从回收站恢复（删除后的“撤销”）
+  func restoreAssets(assetIds: [String]) async throws -> Int64
   /// 云端图片的磁盘缓存目录（系统空间不足时可能被清理）
   func cacheDirectory() throws -> String
 }
@@ -1771,6 +1967,79 @@ class CloudApiSetup {
       }
     } else {
       removeAssetsChannel.setMessageHandler(nil)
+    }
+    /// 照片详情。不存在（已删除）时抛出 not_found
+    let assetDetailChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.assetDetail\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      assetDetailChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let assetIdArg = args[0] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.assetDetail(assetId: assetIdArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      assetDetailChannel.setMessageHandler(nil)
+    }
+    /// 收藏 / 取消收藏。有照片不存在时整批不执行，抛出 not_found；返回改动的数量
+    let setFavoriteChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.setFavorite\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setFavoriteChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let assetIdsArg = args[0] as! [String]
+        let favoriteArg = args[1] as! Bool
+        Task { @MainActor in
+          do {
+            let result = try await api.setFavorite(assetIds: assetIdsArg, favorite: favoriteArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      setFavoriteChannel.setMessageHandler(nil)
+    }
+    /// 删除（进服务端的回收站，可以恢复）。有照片不存在时整批不执行，抛出 not_found；返回删除的数量
+    let deleteAssetsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.deleteAssets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deleteAssetsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let assetIdsArg = args[0] as! [String]
+        Task { @MainActor in
+          do {
+            let result = try await api.deleteAssets(assetIds: assetIdsArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      deleteAssetsChannel.setMessageHandler(nil)
+    }
+    /// 从回收站恢复（删除后的“撤销”）
+    let restoreAssetsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.restoreAssets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      restoreAssetsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let assetIdsArg = args[0] as! [String]
+        Task { @MainActor in
+          do {
+            let result = try await api.restoreAssets(assetIds: assetIdsArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      restoreAssetsChannel.setMessageHandler(nil)
     }
     /// 云端图片的磁盘缓存目录（系统空间不足时可能被清理）
     let cacheDirectoryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.cacheDirectory\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

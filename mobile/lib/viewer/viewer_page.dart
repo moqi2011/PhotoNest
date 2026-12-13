@@ -12,6 +12,8 @@ import '../common/thumbhash.dart';
 import '../native/bridge.dart';
 import '../state.dart';
 import '../albums/tiles.dart' show isLivePhoto;
+import 'actions.dart';
+import 'info.dart';
 import 'video.dart';
 
 /// 大图浏览的照片来自哪里：图库（全部照片）或一个相册。序号与网格相同：新拍的在前
@@ -301,7 +303,7 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// 下方工具栏。相册里可以“从相册移除”
+/// 下方工具栏：收藏、详情、删除；相册里另有“从相册移除”
 class ViewerToolbar extends ConsumerWidget {
   const ViewerToolbar({super.key, required this.source, required this.asset});
 
@@ -322,9 +324,14 @@ class ViewerToolbar extends ConsumerWidget {
     }
   }
 
+  String? get albumId => switch (source) {
+    AlbumSource(:final albumId) => albumId,
+    LibrarySource() => null,
+  };
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final source = this.source;
+    final albumId = this.albumId;
     return Positioned(
       left: 0,
       right: 0,
@@ -343,12 +350,33 @@ class ViewerToolbar extends ConsumerWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              if (source case AlbumSource(:final albumId))
+              CupertinoButton(
+                key: const ValueKey('viewer-favorite'),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  setFavorite(context, ref, {asset.id}, !asset.isFavorite, albumId: albumId);
+                },
+                child: Icon(
+                  asset.isFavorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                  color: CupertinoColors.white,
+                ),
+              ),
+              CupertinoButton(
+                key: const ValueKey('viewer-info'),
+                onPressed: () => showAssetInfo(context, asset.id),
+                child: const Icon(CupertinoIcons.info, color: CupertinoColors.white),
+              ),
+              if (albumId != null)
                 CupertinoButton(
                   key: const ValueKey('viewer-remove-from-album'),
                   onPressed: () => _removeFromAlbum(context, ref, albumId),
                   child: const Icon(CupertinoIcons.minus_circle, color: CupertinoColors.white),
                 ),
+              CupertinoButton(
+                key: const ValueKey('viewer-delete'),
+                onPressed: () => deleteAssets(context, ref, {asset.id}, albumId: albumId),
+                child: const Icon(CupertinoIcons.delete, color: CupertinoColors.white),
+              ),
             ],
           ),
         ),

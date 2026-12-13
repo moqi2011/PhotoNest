@@ -202,6 +202,21 @@ extension LiveServerTests {
         await engine.start()
         #expect(try store.summary().done == 2)
         #expect(try store.item("live-\(library.run)")?.serverAssetID != nil)
+
+        // 详情、收藏、删除（进回收站，从时间线消失）
+        let detail = try #require(try await connection.assetDetail(photoAsset))
+        #expect(detail.originalFilename == "IMG_0002.PNG")
+        #expect(detail.files.first { $0.role == "original" }?.size == Data("photo-\(library.run) original\n".utf8).count + 2000)
+        #expect(detail.isFavorite)  // RandomLibrary 的照片是收藏的
+        #expect(try await connection.batch(.unfavorite, assetIDs: [photoAsset]) == 1)
+        #expect(try await connection.assetDetail(photoAsset)?.isFavorite == false)
+        let liveAsset = try #require(try store.item("live-\(library.run)")?.serverAssetID)
+        #expect(try await connection.assetDetail(liveAsset)?.albums.map(\.id) == [album.id])
+        #expect(try await connection.batch(.delete, assetIDs: [photoAsset, "00000000-0000-7000-8000-000000000000"]) == nil)
+        #expect(try await connection.batch(.delete, assetIDs: [photoAsset]) == 1)
+        let after = try await connection.assets(cursor: nil, pageSize: 500).results.map(\.id)
+        #expect(!after.contains(photoAsset))
+        #expect(try await connection.assetDetail("00000000-0000-7000-8000-000000000000") == nil)
     }
 }
 

@@ -155,4 +155,17 @@ struct ServerConnectionTests {
         #expect(JWT.expiry(of: jwt(expiresAt: now)) == now)
         #expect(JWT.expiry(of: "abc") == nil)
     }
+
+    @Test("EXIF 中的数值：整数、小数、数字字符串；其他类型与缺少的键为 nil")
+    func exifNumbers() throws {
+        let json = Data(#"{"FNumber": 1.8, "ISO": 50, "FocalLength": "26", "Make": "Apple", "Flash": null}"#.utf8)
+        let exif = try JSONDecoder().decode(OpenAPIValueContainer.self, from: json)
+        #expect(exif.number("FNumber") == 1.8)
+        #expect(exif.number("ISO") == 50)
+        #expect(exif.number("FocalLength") == 26)
+        #expect(exif.number("Make") == nil)
+        #expect(exif.number("Flash") == nil)
+        #expect(exif.number("Missing") == nil)
+        #expect(try JSONDecoder().decode(OpenAPIValueContainer.self, from: Data("[1]".utf8)).number("ISO") == nil)
+    }
 }

@@ -241,11 +241,21 @@ class AlbumAssets extends AsyncNotifier<AlbumAssetsState> {
     );
   }
 
-  /// 移出相册后从列表中去掉
+  /// 移出相册（或删除）后从列表中去掉
   void removeLocally(Set<String> ids) {
     final current = state.value;
     if (current == null) return;
     state = AsyncData(AlbumAssetsState(current.items.where((a) => !ids.contains(a.id)).toList(), current.nextCursor));
+  }
+
+  /// 收藏等改动后更新列表中的这几张
+  void updateLocally(Set<String> ids, void Function(CloudAsset asset) edit) {
+    final current = state.value;
+    if (current == null) return;
+    for (final a in current.items) {
+      if (ids.contains(a.id)) edit(a);
+    }
+    state = AsyncData(AlbumAssetsState(current.items, current.nextCursor, loadingMore: current.loadingMore));
   }
 }
 
@@ -306,6 +316,39 @@ class LibraryTimeline extends AsyncNotifier<LibraryState> {
     } catch (_) {
       state = AsyncData(LibraryState(current.buckets, current.items, current.nextCursor));
     }
+  }
+
+  /// 删除后从图库中去掉（月份的数量一起减掉，不重新读取）
+  void removeLocally(Set<String> ids) {
+    final current = state.value;
+    if (current == null) return;
+    final removed = current.items.where((a) => ids.contains(a.id)).toList();
+    final buckets = [
+      for (final b in current.buckets)
+        CloudBucket(
+          year: b.year,
+          month: b.month,
+          count:
+              b.count -
+              removed.where((a) {
+                final t = DateTime.fromMillisecondsSinceEpoch(a.takenAtMs);
+                return t.year == b.year && t.month == b.month;
+              }).length,
+        ),
+    ].where((b) => b.count > 0).toList();
+    state = AsyncData(
+      LibraryState(buckets, current.items.where((a) => !ids.contains(a.id)).toList(), current.nextCursor),
+    );
+  }
+
+  /// 收藏等改动后更新图库中的这几张
+  void updateLocally(Set<String> ids, void Function(CloudAsset asset) edit) {
+    final current = state.value;
+    if (current == null) return;
+    for (final a in current.items) {
+      if (ids.contains(a.id)) edit(a);
+    }
+    state = AsyncData(LibraryState(current.buckets, current.items, current.nextCursor, loading: current.loading));
   }
 
   /// 有新照片上传完成：重新读取统计与第一页（已加载的后几页保留）

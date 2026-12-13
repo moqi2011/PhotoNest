@@ -246,6 +246,48 @@ Future<bool> confirmAction(
   return confirmed ?? false;
 }
 
+/// 屏幕下方带“撤销”的提示条，4 秒后消失
+void showUndoBar(BuildContext context, String text, Future<void> Function() onUndo) {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  late final OverlayEntry entry;
+  var removed = false;
+  void remove() {
+    if (removed) return;
+    removed = true;
+    entry.remove();
+  }
+
+  entry = OverlayEntry(
+    builder: (context) => Positioned(
+      left: 16,
+      right: 16,
+      bottom: MediaQuery.paddingOf(context).bottom + 64,
+      child: Container(
+        key: const ValueKey('undo-bar'),
+        padding: const EdgeInsets.only(left: 16),
+        decoration: BoxDecoration(color: const Color(0xEE2C2C2E), borderRadius: BorderRadius.circular(12)),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(text, style: const TextStyle(color: CupertinoColors.white, fontSize: 15)),
+            ),
+            CupertinoButton(
+              key: const ValueKey('undo'),
+              onPressed: () async {
+                remove();
+                await onUndo();
+              },
+              child: const Text('撤销'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  overlay.insert(entry);
+  Timer(const Duration(seconds: 4), remove);
+}
+
 /// 短暂的提示（iOS 的 HUD 风格，屏幕中间圆角块，1.5 秒后消失）
 void showToast(BuildContext context, String text, {IconData icon = CupertinoIcons.checkmark_alt}) {
   final overlay = Overlay.of(context, rootOverlay: true);
