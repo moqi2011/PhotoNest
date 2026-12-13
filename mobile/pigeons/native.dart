@@ -461,6 +461,10 @@ abstract class CloudApi {
   @async
   CloudAssetPage libraryAssets(String? cursor);
 
+  /// 把服务端已有的照片加入相册（图库多选“添加到相册”）。相册或照片不存在时抛出 not_found；返回加入的数量
+  @async
+  int addAssets(String albumId, List<String> assetIds);
+
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   @async
   int removeAssets(String albumId, List<String> assetIds);

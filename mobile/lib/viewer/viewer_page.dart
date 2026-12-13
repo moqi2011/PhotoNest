@@ -5,9 +5,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../common/group.dart';
 import '../common/image_store.dart';
-import '../common/theme.dart';
 import '../common/thumbhash.dart';
 import '../native/bridge.dart';
 import '../state.dart';
@@ -310,20 +308,6 @@ class ViewerToolbar extends ConsumerWidget {
   final ViewerSource source;
   final CloudAsset asset;
 
-  Future<void> _removeFromAlbum(BuildContext context, WidgetRef ref, String albumId) async {
-    final confirmed = await confirmAction(context, title: '从相册移除这张照片？', message: '照片仍保留在图库中。', action: '从相册移除');
-    if (!confirmed) return;
-    try {
-      await ref.read(nativeProvider).cloud.removeAssets(albumId, [asset.id]);
-      ref.read(albumAssetsProvider(albumId).notifier).removeLocally({asset.id});
-      ref.read(albumMembersProvider(albumId).notifier).remove([asset.id]);
-      ref.invalidate(cloudAlbumsProvider);
-      if (context.mounted) showToast(context, '已从相册移除，照片仍在服务器上', icon: CupertinoIcons.minus_circle);
-    } catch (error) {
-      if (context.mounted) showToast(context, '移除失败：${errorText(error)}', icon: CupertinoIcons.xmark);
-    }
-  }
-
   String? get albumId => switch (source) {
     AlbumSource(:final albumId) => albumId,
     LibrarySource() => null,
@@ -369,7 +353,7 @@ class ViewerToolbar extends ConsumerWidget {
               if (albumId != null)
                 CupertinoButton(
                   key: const ValueKey('viewer-remove-from-album'),
-                  onPressed: () => _removeFromAlbum(context, ref, albumId),
+                  onPressed: () => removeFromAlbum(context, ref, albumId, {asset.id}),
                   child: const Icon(CupertinoIcons.minus_circle, color: CupertinoColors.white),
                 ),
               CupertinoButton(

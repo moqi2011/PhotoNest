@@ -1826,6 +1826,8 @@ protocol CloudApi {
   func libraryBuckets() async throws -> [CloudBucket]
   /// 图库时间线的一页，新拍的在前（cursor 为 null 时第一页）
   func libraryAssets(cursor: String?) async throws -> CloudAssetPage
+  /// 把服务端已有的照片加入相册（图库多选“添加到相册”）。相册或照片不存在时抛出 not_found；返回加入的数量
+  func addAssets(albumId: String, assetIds: [String]) async throws -> Int64
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   func removeAssets(albumId: String, assetIds: [String]) async throws -> Int64
   /// 照片详情。不存在（已删除）时抛出 not_found
@@ -1948,6 +1950,25 @@ class CloudApiSetup {
       }
     } else {
       libraryAssetsChannel.setMessageHandler(nil)
+    }
+    /// 把服务端已有的照片加入相册（图库多选“添加到相册”）。相册或照片不存在时抛出 not_found；返回加入的数量
+    let addAssetsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.addAssets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      addAssetsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let albumIdArg = args[0] as! String
+        let assetIdsArg = args[1] as! [String]
+        Task { @MainActor in
+          do {
+            let result = try await api.addAssets(albumId: albumIdArg, assetIds: assetIdsArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      addAssetsChannel.setMessageHandler(nil)
     }
     /// 从相册移除（照片仍在服务端）。返回移除的数量
     let removeAssetsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.removeAssets\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

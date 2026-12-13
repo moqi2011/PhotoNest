@@ -8,6 +8,7 @@ import 'package:photonest/native/fake.dart';
 import 'package:photonest/albums/album_page.dart';
 import 'package:photonest/settings/settings_page.dart';
 import 'package:photonest/state.dart';
+import 'package:photonest/viewer/viewer_page.dart';
 
 import 'fake_video_player.dart';
 
@@ -299,6 +300,91 @@ void main() {
     expect(find.byType(CupertinoActivityIndicator), findsWidgets);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('slide-asset-157')), findsOneWidget);
+  });
+
+  testWidgets('网格多选：点选、横向拖动连续选择，收藏、添加到相册、删除', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    String subtitle() => tester.widget<Text>(find.byKey(const ValueKey('timeline-subtitle'))).data!;
+
+    await tester.tap(find.byKey(const ValueKey('select')));
+    await tester.pumpAndSettle();
+    expect(subtitle(), '选择项目');
+    expect(find.byKey(const ValueKey('selection-toolbar')), findsOneWidget);
+    // 选择中点照片是勾选，不打开大图
+    await tester.tap(find.byKey(const ValueKey('asset-228')));
+    await tester.tap(find.byKey(const ValueKey('asset-227')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ViewerPage), findsNothing);
+    expect(subtitle(), '已选择 2 项');
+    await tester.tap(find.byKey(const ValueKey('asset-227')));
+    await tester.pumpAndSettle();
+    expect(subtitle(), '已选择 1 项');
+
+    // 收藏后退出选择
+    await tester.tap(find.byKey(const ValueKey('selection-favorite')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('selection-toolbar')), findsNothing);
+    expect(subtitle(), '227 项');
+    expect((await native.cloud.assetDetail('asset-228')).isFavorite, isTrue);
+
+    // 横向拖动：从 228 拖到 225，中间的都选上
+    await tester.tap(find.byKey(const ValueKey('select')));
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('asset-228'))));
+    await gesture.moveBy(const Offset(-30, 0));
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('asset-225'))));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(subtitle(), '已选择 4 项');
+    for (final id in ['225', '226', '227', '228']) {
+      expect(find.byKey(ValueKey('selected-asset-$id')), findsOneWidget);
+    }
+
+    // 添加到相册
+    await tester.tap(find.byKey(const ValueKey('selection-add-to-album')));
+    await tester.pumpAndSettle();
+    expect(find.text('添加 4 项到'), findsOneWidget);
+    await tapText(tester, '2026 三亚');
+    expect(find.text('已添加到“2026 三亚”'), findsOneWidget);
+    expect((await native.cloud.albumAssetIds('cloud/3')).toSet(), {'asset-225', 'asset-226', 'asset-227', 'asset-228'});
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    // 删除两项
+    await tester.tap(find.byKey(const ValueKey('select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asset-228')));
+    await tester.tap(find.byKey(const ValueKey('asset-226')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('selection-delete')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '删除 2 项');
+    expect(subtitle(), '225 项');
+    expect(find.byKey(const ValueKey('asset-228')), findsNothing);
+    expect((await native.cloud.albumAssetIds('cloud/3')).length, 2);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('相册中多选：从相册移除', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await openAlbums(tester);
+    await tapText(tester, '旅行');
+    await tester.tap(find.byKey(const ValueKey('select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asset-210')));
+    await tester.tap(find.byKey(const ValueKey('asset-209')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('selection-remove-from-album')));
+    await tester.pumpAndSettle();
+    await tapText(tester, '从相册移除');
+    expect(find.byKey(const ValueKey('asset-210')), findsNothing);
+    expect((await native.cloud.albumAssetIds('cloud/1')).length, 9);
+    // 照片仍在图库中
+    expect((await native.cloud.assetDetail('asset-210')).albums, isEmpty);
+    await tester.pumpAndSettle(const Duration(seconds: 2));
   });
 
   testWidgets('大图工具栏：收藏、详情、删除后可以撤销', (tester) async {

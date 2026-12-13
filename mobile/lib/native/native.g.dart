@@ -1909,6 +1909,24 @@ class CloudApi {
     return pigeonVar_replyValue! as CloudAssetPage;
   }
 
+  /// 把服务端已有的照片加入相册（图库多选“添加到相册”）。相册或照片不存在时抛出 not_found；返回加入的数量
+  Future<int> addAssets(String albumId, List<String> assetIds) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.addAssets$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, assetIds]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   Future<int> removeAssets(String albumId, List<String> assetIds) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.removeAssets$pigeonVar_messageChannelSuffix';

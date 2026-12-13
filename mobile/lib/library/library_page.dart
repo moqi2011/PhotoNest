@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../common/group.dart';
 import '../common/timeline_grid.dart';
 import '../common/theme.dart';
+import '../viewer/actions.dart';
 import '../viewer/viewer_page.dart';
 import '../state.dart';
 
@@ -45,6 +46,7 @@ class LibraryPage extends ConsumerWidget {
                 },
                 subtitle: '${state.total} 项',
                 onTap: (context, index) => openViewer(context, const LibrarySource(), index),
+                selectionBar: (context, selected, done) => selectionActions(context, ref, selected, done),
               ),
       ),
     );

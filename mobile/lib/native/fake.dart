@@ -631,6 +631,13 @@ class FakeCloudApi extends CloudApi {
   }
 
   @override
+  Future<int> addAssets(String albumId, List<String> assetIds) async {
+    _requireAll(assetIds);
+    _album(albumId).addAll(assetIds);
+    return assetIds.length;
+  }
+
+  @override
   Future<int> removeAssets(String albumId, List<String> assetIds) async {
     _album(albumId).removeAll(assetIds);
     onRemoved?.call(albumId, assetIds);

@@ -176,6 +176,18 @@ final class CloudHost: CloudApi {
             nextCursor: page.nextCursor)
     }
 
+    func addAssets(albumId: String, assetIds: [String]) async throws -> Int64 {
+        let added: Bool
+        do {
+            added = try await connection().addToAlbum(albumId, assetIDs: assetIds)
+        } catch {
+            throw nativeError(error)
+        }
+        guard added else { throw NativeError(code: "not_found", message: "相册或照片已不存在", details: nil) }
+        await AppServices.shared.log.write("加入相册 \(assetIds.count) 项")
+        return Int64(assetIds.count)
+    }
+
     func removeAssets(albumId: String, assetIds: [String]) async throws -> Int64 {
         let removed: Bool
         do {

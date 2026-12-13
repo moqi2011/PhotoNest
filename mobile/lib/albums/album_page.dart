@@ -11,6 +11,7 @@ import '../state.dart';
 import 'add_photos_sheet.dart';
 import '../common/timeline_grid.dart';
 import 'tiles.dart';
+import '../viewer/actions.dart';
 import '../viewer/viewer_page.dart';
 
 /// 一个云端相册：与图库相同的时间线（新拍的在最下面），最下面是正要加入、还没传完的本机照片（带上传状态）。
@@ -95,6 +96,7 @@ class AlbumPage extends ConsumerWidget {
           trailing: add,
           pendingCount: uploading.length,
           pendingBuilder: (context, i) => _PendingCell(item: uploading[i], albumId: albumId),
+          selectionBar: (context, selected, done) => selectionActions(context, ref, selected, done, albumId: albumId),
         ),
       },
     );
