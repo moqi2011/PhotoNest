@@ -11,6 +11,8 @@ import '../common/theme.dart';
 import '../common/thumbhash.dart';
 import '../native/bridge.dart';
 import '../state.dart';
+import '../albums/tiles.dart' show isLivePhoto;
+import 'video.dart';
 
 /// 大图浏览的照片来自哪里：图库（全部照片）或一个相册。序号与网格相同：新拍的在前
 sealed class ViewerSource {
@@ -179,6 +181,15 @@ class _ViewerPageState extends ConsumerState<ViewerPage> with SingleTickerProvid
                         WidgetsBinding.instance.addPostFrameCallback((_) => items.ensure(i));
                         return const Center(child: CupertinoActivityIndicator(color: CupertinoColors.white));
                       }
+                      if (asset.mediaType == 'video') {
+                        return VideoSlide(
+                          key: ValueKey('slide-${asset.id}'),
+                          asset: asset,
+                          poster: AssetImageLayers(asset: asset),
+                          active: page == _page,
+                          showControls: _chrome,
+                        );
+                      }
                       return ViewerSlide(
                         key: ValueKey('slide-${asset.id}'),
                         asset: asset,
@@ -257,9 +268,26 @@ class _TopBar extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          Text(
-                            '${two(t.hour)}:${two(t.minute)}',
-                            style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isLivePhoto(asset!)) ...[
+                                Container(
+                                  key: const ValueKey('viewer-live-badge'),
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(color: const Color(0xCCFFFFFF)),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text('实况', style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 10)),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Text(
+                                '${two(t.hour)}:${two(t.minute)}',
+                                style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -381,7 +409,14 @@ class _ViewerSlideState extends ConsumerState<ViewerSlide> {
           widget.onZoomChanged(_isZoomed);
           setState(() {});
         },
-        child: Center(child: AssetImageLayers(asset: asset)),
+        child: Center(
+          child: isLivePhoto(asset)
+              ? LivePhotoLayer(
+                  asset: asset,
+                  child: AssetImageLayers(asset: asset),
+                )
+              : AssetImageLayers(asset: asset),
+        ),
       ),
     );
   }

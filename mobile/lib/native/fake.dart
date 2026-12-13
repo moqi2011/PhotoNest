@@ -535,6 +535,7 @@ class FakeCloudApi extends CloudApi {
   CloudAsset _asset(String id) {
     final number = _number(id);
     final video = number % 9 == 0;
+    final live = number % 6 == 0 && !video;
     return CloudAsset(
       id: id,
       mediaType: video ? 'video' : (number % 6 == 0 ? 'live_photo' : 'photo'),
@@ -544,7 +545,9 @@ class FakeCloudApi extends CloudApi {
       width: number.isEven ? 4032 : 3024,
       height: number.isEven ? 3024 : 4032,
       isFavorite: favorites.contains(id),
-      subtypes: [if (number % 6 == 0 && !video) 'live'],
+      // 没有真的视频文件：Linux 上没有视频插件，播放时提示不能播放；测试里换成模拟的播放
+      liveUrl: live ? 'http://fake/live/$number.mp4' : null,
+      subtypes: [if (live) 'live'],
       localIdentifier: 'fake/$number',
     );
   }

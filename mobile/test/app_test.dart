@@ -9,6 +9,8 @@ import 'package:photonest/albums/album_page.dart';
 import 'package:photonest/settings/settings_page.dart';
 import 'package:photonest/state.dart';
 
+import 'fake_video_player.dart';
+
 /// 登录不发网络请求：密码为 right 时成功
 class StubSession extends SessionApi {
   SessionInfo? session;
@@ -297,6 +299,50 @@ void main() {
     expect(find.byType(CupertinoActivityIndicator), findsWidgets);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('slide-asset-157')), findsOneWidget);
+  });
+
+  testWidgets('视频：点播放才加载原视频（带 Token），可暂停；翻到别的页时停止', (tester) async {
+    final video = FakeVideoPlayer.install();
+    await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asset-225'))); // 225 是视频
+    await tester.pumpAndSettle();
+    expect(video.opened, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('video-play')));
+    await tester.pumpAndSettle();
+    expect(video.opened.single.uri, 'http://s/api/v1/assets/asset-225/files/original?inline=true');
+    expect(video.opened.single.httpHeaders, {'Authorization': 'Bearer token'});
+    expect(video.isPlaying(0), isTrue);
+    expect(find.byKey(const ValueKey('video-progress')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('video-toggle')));
+    await tester.pump();
+    expect(video.isPlaying(0), isFalse);
+    await tester.tap(find.byKey(const ValueKey('video-toggle')));
+    await tester.pump();
+    expect(video.isPlaying(0), isTrue);
+
+    await tester.fling(find.byKey(const ValueKey('viewer-pages')), const Offset(-400, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(video.isPlaying(0), isFalse);
+  });
+
+  testWidgets('实况照片：显示“实况”，按住播放配对的视频，松开停止', (tester) async {
+    final video = FakeVideoPlayer.install();
+    await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asset-222'))); // 222 是实况照片
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('viewer-live-badge')), findsOneWidget);
+
+    final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('slide-asset-222'))));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(video.opened.single.uri, 'http://fake/live/222.mp4');
+    expect(video.isPlaying(0), isTrue);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(video.isPlaying(0), isFalse);
   });
 
   testWidgets('设置：修改开关交给原生保存；退出登录回到登录页', (tester) async {
