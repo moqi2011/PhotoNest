@@ -389,9 +389,30 @@ class FakeBackupApi extends BackupApi {
   }
 
   @override
-  Future<GridPage> items(int offset, int limit) async {
-    final sorted = _items.reversed.toList(); // 新的在前
+  Future<GridPage> items(int offset, int limit, bool notBackedUp) async {
+    final sorted = _gridItems(notBackedUp);
     return GridPage(total: sorted.length, items: [for (final item in sorted.skip(offset).take(limit)) item.grid]);
+  }
+
+  /// 新的在前；notBackedUp 时不含已备份与服务端已删除的
+  List<_FakeItem> _gridItems(bool notBackedUp) => [
+    for (final item in _items.reversed)
+      if (!notBackedUp || (item.state != ItemBackupState.done && item.state != ItemBackupState.skipped)) item,
+  ];
+
+  @override
+  Future<List<DayCount>> days(bool notBackedUp) async {
+    final days = <DayCount>[];
+    for (final item in _gridItems(notBackedUp)) {
+      final t = item.createdAt;
+      final day = '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+      if (days.isNotEmpty && days.last.day == day) {
+        days.last.count += 1;
+      } else {
+        days.add(DayCount(day: day, count: 1));
+      }
+    }
+    return days;
   }
 
   @override

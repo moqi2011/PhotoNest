@@ -133,10 +133,24 @@ final _gridRevisionProvider = Provider<String>((ref) {
   );
 });
 
-/// 相册网格的第 page 页（从新到旧）
-final gridPageProvider = FutureProvider.autoDispose.family<GridPage, int>((ref, page) {
+/// 本机照片网格的第 page 页（从新到旧）；notBackedUp 时只有还没备份的
+final gridPageProvider = FutureProvider.autoDispose.family<GridPage, (int, bool)>((ref, key) {
   ref.watch(_gridRevisionProvider);
-  return ref.watch(nativeProvider).backup.items(page * gridPageSize, gridPageSize);
+  final (page, notBackedUp) = key;
+  return ref.watch(nativeProvider).backup.items(page * gridPageSize, gridPageSize, notBackedUp);
+});
+
+/// 本机照片按拍摄日期分组的数量（顺序与 [gridPageProvider] 一致）
+final gridDaysProvider = FutureProvider.autoDispose.family<List<DayCount>, bool>((ref, notBackedUp) {
+  ref.watch(_gridRevisionProvider);
+  return ref.watch(nativeProvider).backup.days(notBackedUp);
+});
+
+/// 本机照片网格中连续的一段（一天的照片，用于“全选”）
+final gridRangeProvider = FutureProvider.autoDispose.family<List<GridItem>, (int, int, bool)>((ref, key) async {
+  ref.watch(_gridRevisionProvider);
+  final (offset, count, notBackedUp) = key;
+  return (await ref.watch(nativeProvider).backup.items(offset, count, notBackedUp)).items;
 });
 
 /// 云端图片的磁盘缓存；启动后清理一次超出上限的

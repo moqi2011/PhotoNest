@@ -394,16 +394,37 @@ public final class BackupStore: Sendable {
 
     // MARK: - 相册网格
 
+    /// 相册网格中的照片：[notBackedUp] 时只要还没备份的（不含已备份与服务端已彻底删除的）
+    private func gridItems(notBackedUp: Bool) -> QueryInterfaceRequest<BackupItem> {
+        notBackedUp
+            ? BackupItem.filter(![BackupState.done.rawValue, BackupState.skipped.rawValue].contains(Column("state")))
+            : BackupItem.all()
+    }
+
     /// 记录总数（相册网格的项目数）
-    public func count() throws -> Int {
-        try database.read { db in try BackupItem.fetchCount(db) }
+    public func count(notBackedUp: Bool = false) throws -> Int {
+        try database.read { db in try gridItems(notBackedUp: notBackedUp).fetchCount(db) }
     }
 
     /// 相册网格的一页：按拍摄时间从新到旧
-    public func page(offset: Int, limit: Int) throws -> [BackupItem] {
+    public func page(offset: Int, limit: Int, notBackedUp: Bool = false) throws -> [BackupItem] {
         try database.read { db in
-            try BackupItem.order(Column("createdAt").desc, Column("localIdentifier"))
+            try gridItems(notBackedUp: notBackedUp).order(Column("createdAt").desc, Column("localIdentifier"))
                 .limit(limit, offset: offset).fetchAll(db)
+        }
+    }
+
+    /// 按拍摄日期（手机的时区）分组的数量，顺序与 [page] 一致（从新到旧，没有拍摄时间的在最后，day 为 nil）
+    public func days(notBackedUp: Bool = false) throws -> [(day: String?, count: Int)] {
+        try database.read { db in
+            let filter = notBackedUp ? "WHERE state NOT IN ('done', 'skipped')" : ""
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT date(createdAt, 'localtime') AS day, COUNT(*) AS n FROM backup_item \(filter)
+                    GROUP BY day ORDER BY day IS NULL, day DESC
+                    """)
+            return rows.map { (day: $0["day"], count: $0["n"]) }
         }
     }
 

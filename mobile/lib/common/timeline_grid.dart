@@ -355,7 +355,11 @@ class _TimelineGridState extends State<TimelineGrid> {
           AssetBadges(asset),
           if (selected == true) ...[
             const ColoredBox(color: Color(0x33FFFFFF)),
-            Positioned(right: 4, bottom: 4, child: SelectionMark(key: ValueKey('selected-${asset.id}'))),
+            Positioned(
+              right: 4,
+              bottom: 4,
+              child: SelectionMark(key: ValueKey('selected-${asset.id}'), selected: true),
+            ),
           ],
         ],
       ),
@@ -485,25 +489,6 @@ class _Geometry {
   final double viewportHeight;
   final double topInset;
   final double bottomPadding;
-}
-
-/// 选中的照片右下角的蓝色勾
-class SelectionMark extends StatelessWidget {
-  const SelectionMark({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        color: context.tint,
-        shape: BoxShape.circle,
-        border: Border.all(color: CupertinoColors.white, width: 1.5),
-      ),
-      child: const Icon(CupertinoIcons.checkmark, size: 13, color: CupertinoColors.white),
-    );
-  }
 }
 
 /// 多选时下方的工具栏

@@ -30,6 +30,29 @@ struct BackupStoreGridTests {
         #expect(try store.page(offset: 4, limit: 2).map(\.localIdentifier) == ["a"])
     }
 
+    @Test("只看未备份的；按天分组的数量与分页顺序一致，没有拍摄时间的在最后")
+    func notBackedUpAndDays() throws {
+        let store = try BackupStore(path: nil)
+        let day = 86400.0
+        let base = 1_800_000_000.0 - 1_800_000_000.0.truncatingRemainder(dividingBy: day) + 3600 * 12
+        let items = [("a", base), ("b", base + 60), ("c", base + day), ("d", base + day * 3)].map { id, t in
+            LibraryItem(localIdentifier: id, mediaType: "photo", createdAt: Date(timeIntervalSince1970: t), modificationDate: nil)
+        } + [LibraryItem(localIdentifier: "x", mediaType: "photo", createdAt: nil, modificationDate: nil)]
+        try store.applyScan(items, now: now)
+        try store.apply(.startCheck, to: "c", now: now)
+        try store.apply(.serverHas, to: "c", now: now)
+
+        // 测试镜像的时区是 UTC：本地日期就是 UTC 日期
+        let days = try store.days()
+        #expect(days.map(\.count) == [1, 1, 2, 1])
+        #expect(days.last?.day == nil && days.first?.day != nil)
+        #expect(try store.page(offset: 0, limit: 10).map(\.localIdentifier) == ["d", "c", "b", "a", "x"])
+
+        #expect(try store.count(notBackedUp: true) == 4)
+        #expect(try store.page(offset: 0, limit: 10, notBackedUp: true).map(\.localIdentifier) == ["d", "b", "a", "x"])
+        #expect(try store.days(notBackedUp: true).map(\.count) == [1, 2, 1])
+    }
+
     @Test("选中后才上传；后选的排在前面，失败的立即重试，已备份的不重复上传")
     func queue() throws {
         let store = try store(["a", "b", "c", "d", "e"])

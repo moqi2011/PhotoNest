@@ -102,12 +102,17 @@ final class BackupHost: BackupApi {
         await controller.resetLocalRecords()
     }
 
-    func items(offset: Int64, limit: Int64) async throws -> GridPage {
+    func items(offset: Int64, limit: Int64, notBackedUp: Bool) async throws -> GridPage {
         let store = AppServices.shared.store
-        let total = (try? store.count()) ?? 0
-        let rows = (try? store.page(offset: Int(offset), limit: Int(limit))) ?? []
+        let total = (try? store.count(notBackedUp: notBackedUp)) ?? 0
+        let rows = (try? store.page(offset: Int(offset), limit: Int(limit), notBackedUp: notBackedUp)) ?? []
         let auto = AppServices.shared.settings.value.autoBackup
         return GridPage(total: Int64(total), items: rows.map { GridItem($0, autoBackup: auto) })
+    }
+
+    func days(notBackedUp: Bool) async throws -> [DayCount] {
+        let days = (try? AppServices.shared.store.days(notBackedUp: notBackedUp)) ?? []
+        return days.map { DayCount(day: $0.day, count: Int64($0.count)) }
     }
 
     func backUp(ids: [String], albumId: String?) async throws -> Int64 {

@@ -778,6 +778,49 @@ class GridItem {
   }
 }
 
+/// 一天拍的照片数量；day 是“2026-12-09”，没有拍摄时间的为 null（在最后）
+class DayCount {
+  DayCount({this.day, required this.count});
+
+  String? day;
+
+  int count;
+
+  List<Object?> _toList() {
+    return <Object?>[day, count];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static DayCount decode(Object result) {
+    result as List<Object?>;
+    return DayCount(day: result[0] as String?, count: result[1]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! DayCount || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(day, other.day) && _deepEquals(count, other.count);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'DayCount(day: $day, count: $count)';
+  }
+}
+
 class GridPage {
   GridPage({required this.total, required this.items});
 
@@ -1417,29 +1460,32 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is GridItem) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is GridPage) {
+    } else if (value is DayCount) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is CloudAlbum) {
+    } else if (value is GridPage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is CloudAsset) {
+    } else if (value is CloudAlbum) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumRefData) {
+    } else if (value is CloudAsset) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is AssetDetailData) {
+    } else if (value is AlbumRefData) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is CloudBucket) {
+    } else if (value is AssetDetailData) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is CloudAssetPage) {
+    } else if (value is CloudBucket) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumInfo) {
+    } else if (value is CloudAssetPage) {
       buffer.putUint8(149);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumInfo) {
+      buffer.putUint8(150);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1479,20 +1525,22 @@ class _PigeonCodec extends StandardMessageCodec {
       case 141:
         return GridItem.decode(readValue(buffer)!);
       case 142:
-        return GridPage.decode(readValue(buffer)!);
+        return DayCount.decode(readValue(buffer)!);
       case 143:
-        return CloudAlbum.decode(readValue(buffer)!);
+        return GridPage.decode(readValue(buffer)!);
       case 144:
-        return CloudAsset.decode(readValue(buffer)!);
+        return CloudAlbum.decode(readValue(buffer)!);
       case 145:
-        return AlbumRefData.decode(readValue(buffer)!);
+        return CloudAsset.decode(readValue(buffer)!);
       case 146:
-        return AssetDetailData.decode(readValue(buffer)!);
+        return AlbumRefData.decode(readValue(buffer)!);
       case 147:
-        return CloudBucket.decode(readValue(buffer)!);
+        return AssetDetailData.decode(readValue(buffer)!);
       case 148:
-        return CloudAssetPage.decode(readValue(buffer)!);
+        return CloudBucket.decode(readValue(buffer)!);
       case 149:
+        return CloudAssetPage.decode(readValue(buffer)!);
+      case 150:
         return AlbumInfo.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1714,15 +1762,15 @@ class BackupApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
-  Future<GridPage> items(int offset, int limit) async {
+  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项；notBackedUp 时只要还没备份的
+  Future<GridPage> items(int offset, int limit, bool notBackedUp) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.items$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[offset, limit]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[offset, limit, notBackedUp]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
@@ -1730,6 +1778,24 @@ class BackupApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as GridPage;
+  }
+
+  /// 相册网格按拍摄日期（手机的时区）分组的数量，顺序与 items 一致
+  Future<List<DayCount>> days(bool notBackedUp) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.BackupApi.days$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[notBackedUp]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<DayCount>();
   }
 
   /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；

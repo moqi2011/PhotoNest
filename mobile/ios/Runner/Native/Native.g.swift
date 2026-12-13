@@ -822,6 +822,48 @@ struct GridItem: Hashable, CustomStringConvertible {
   }
 }
 
+/// 一天拍的照片数量；day 是“2026-12-09”，没有拍摄时间的为 null（在最后）
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct DayCount: Hashable, CustomStringConvertible {
+  var day: String? = nil
+  var count: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> DayCount? {
+    let day: String? = nilOrValue(pigeonVar_list[0])
+    let count = pigeonVar_list[1] as! Int64
+
+    return DayCount(
+      day: day,
+      count: count
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      day,
+      count,
+    ]
+  }
+  static func == (lhs: DayCount, rhs: DayCount) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativePigeonInternal.deepEquals(lhs.day, rhs.day) && NativePigeonInternal.deepEquals(lhs.count, rhs.count)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("DayCount")
+    NativePigeonInternal.deepHash(value: day, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: count, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "DayCount(day: \(String(describing: day)), count: \(String(describing: count)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct GridPage: Hashable, CustomStringConvertible {
   var total: Int64
@@ -1392,20 +1434,22 @@ private class NativePigeonCodecReader: FlutterStandardReader {
     case 141:
       return GridItem.fromList(self.readValue() as! [Any?])
     case 142:
-      return GridPage.fromList(self.readValue() as! [Any?])
+      return DayCount.fromList(self.readValue() as! [Any?])
     case 143:
-      return CloudAlbum.fromList(self.readValue() as! [Any?])
+      return GridPage.fromList(self.readValue() as! [Any?])
     case 144:
-      return CloudAsset.fromList(self.readValue() as! [Any?])
+      return CloudAlbum.fromList(self.readValue() as! [Any?])
     case 145:
-      return AlbumRefData.fromList(self.readValue() as! [Any?])
+      return CloudAsset.fromList(self.readValue() as! [Any?])
     case 146:
-      return AssetDetailData.fromList(self.readValue() as! [Any?])
+      return AlbumRefData.fromList(self.readValue() as! [Any?])
     case 147:
-      return CloudBucket.fromList(self.readValue() as! [Any?])
+      return AssetDetailData.fromList(self.readValue() as! [Any?])
     case 148:
-      return CloudAssetPage.fromList(self.readValue() as! [Any?])
+      return CloudBucket.fromList(self.readValue() as! [Any?])
     case 149:
+      return CloudAssetPage.fromList(self.readValue() as! [Any?])
+    case 150:
       return AlbumInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1454,29 +1498,32 @@ private class NativePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? GridItem {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? GridPage {
+    } else if let value = value as? DayCount {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? CloudAlbum {
+    } else if let value = value as? GridPage {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? CloudAsset {
+    } else if let value = value as? CloudAlbum {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? AlbumRefData {
+    } else if let value = value as? CloudAsset {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? AssetDetailData {
+    } else if let value = value as? AlbumRefData {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? CloudBucket {
+    } else if let value = value as? AssetDetailData {
       super.writeByte(147)
       super.writeValue(value.toList())
-    } else if let value = value as? CloudAssetPage {
+    } else if let value = value as? CloudBucket {
       super.writeByte(148)
       super.writeValue(value.toList())
-    } else if let value = value as? AlbumInfo {
+    } else if let value = value as? CloudAssetPage {
       super.writeByte(149)
+      super.writeValue(value.toList())
+    } else if let value = value as? AlbumInfo {
+      super.writeByte(150)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1597,8 +1644,10 @@ protocol BackupApi {
   /// 返回重新排队的数量，并开始备份
   func retryFailed() async throws -> Int64
   func resetLocalRecords() async throws
-  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
-  func items(offset: Int64, limit: Int64) async throws -> GridPage
+  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项；notBackedUp 时只要还没备份的
+  func items(offset: Int64, limit: Int64, notBackedUp: Bool) async throws -> GridPage
+  /// 相册网格按拍摄日期（手机的时区）分组的数量，顺序与 items 一致
+  func days(notBackedUp: Bool) async throws -> [DayCount]
   /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；
   /// 已备份的直接加入相册。返回要上传的数量（已备份的不算）
   func backUp(ids: [String], albumId: String?) async throws -> Int64
@@ -1733,16 +1782,17 @@ class BackupApiSetup {
     } else {
       resetLocalRecordsChannel.setMessageHandler(nil)
     }
-    /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
+    /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项；notBackedUp 时只要还没备份的
     let itemsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.items\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       itemsChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let offsetArg = args[0] as! Int64
         let limitArg = args[1] as! Int64
+        let notBackedUpArg = args[2] as! Bool
         Task { @MainActor in
           do {
-            let result = try await api.items(offset: offsetArg, limit: limitArg)
+            let result = try await api.items(offset: offsetArg, limit: limitArg, notBackedUp: notBackedUpArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1751,6 +1801,24 @@ class BackupApiSetup {
       }
     } else {
       itemsChannel.setMessageHandler(nil)
+    }
+    /// 相册网格按拍摄日期（手机的时区）分组的数量，顺序与 items 一致
+    let daysChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.BackupApi.days\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      daysChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let notBackedUpArg = args[0] as! Bool
+        Task { @MainActor in
+          do {
+            let result = try await api.days(notBackedUp: notBackedUpArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      daysChannel.setMessageHandler(nil)
     }
     /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；
     /// 已备份的直接加入相册。返回要上传的数量（已备份的不算）

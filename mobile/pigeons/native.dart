@@ -239,6 +239,14 @@ class GridItem {
   List<String> joinedAlbumIds;
 }
 
+/// 一天拍的照片数量；day 是“2026-12-09”，没有拍摄时间的为 null（在最后）
+class DayCount {
+  DayCount({this.day, required this.count});
+
+  String? day;
+  int count;
+}
+
 class GridPage {
   GridPage({required this.total, required this.items});
 
@@ -270,9 +278,13 @@ abstract class BackupApi {
   @async
   void resetLocalRecords();
 
-  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项
+  /// 相册网格：按拍摄时间从新到旧，offset 开始的 limit 项；notBackedUp 时只要还没备份的
   @async
-  GridPage items(int offset, int limit);
+  GridPage items(int offset, int limit, bool notBackedUp);
+
+  /// 相册网格按拍摄日期（手机的时区）分组的数量，顺序与 items 一致
+  @async
+  List<DayCount> days(bool notBackedUp);
 
   /// 备份选中的照片到云端相册 albumId（null 表示只进照片库）：排到最前面，失败的立即重试，然后开始备份；
   /// 已备份的直接加入相册。返回要上传的数量（已备份的不算）

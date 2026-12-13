@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:photonest/app.dart';
 import 'package:photonest/native/bridge.dart';
 import 'package:photonest/native/fake.dart';
+import 'package:photonest/albums/add_photos_sheet.dart';
 import 'package:photonest/albums/album_page.dart';
 import 'package:photonest/settings/settings_page.dart';
 import 'package:photonest/state.dart';
@@ -76,6 +77,13 @@ Future<void> centerOn(WidgetTester tester, String id) async {
   await tester.pumpAndSettle();
 }
 
+/// 在“添加照片”中往下滚，直到这一格出现
+Future<void> scrollSheetTo(WidgetTester tester, String id) async {
+  final sheet = find.descendant(of: find.byType(AddPhotosSheet), matching: find.byType(Scrollable)).first;
+  await tester.scrollUntilVisible(find.byKey(ValueKey(id)), 200, scrollable: sheet);
+  await tester.pumpAndSettle();
+}
+
 /// 切到“相册”标签
 Future<void> openAlbums(WidgetTester tester) async {
   await tester.tap(find.text('相册'));
@@ -134,11 +142,12 @@ void main() {
 
     // 最新的一张服务器上没有（要上传），228 已在服务端（直接加入）
     await tester.tap(find.byKey(const ValueKey('fake/240')));
+    await scrollSheetTo(tester, 'fake/228');
     await tester.tap(find.byKey(const ValueKey('fake/228')));
     await tester.pump();
 
     // 已在相册中的是灰色的勾，不能再选
-    await centerOn(tester, 'fake/210');
+    await scrollSheetTo(tester, 'fake/210');
     expect(
       find.descendant(of: find.byKey(const ValueKey('fake/210')), matching: find.byKey(const ValueKey('in-album'))),
       findsOneWidget,
@@ -159,6 +168,49 @@ void main() {
     expect(find.textContaining('正在加入'), findsNothing);
     expect(find.byKey(const ValueKey('asset-240')), findsOneWidget);
     await tester.pump(const Duration(seconds: 3)); // 提示自动消失
+  });
+
+  testWidgets('添加照片：按天全选 / 取消，横向拖动连选，只看未备份的', (tester) async {
+    final (native, _) = await pumpApp(tester, session: session);
+    await tester.pumpAndSettle();
+    await native.library.requestAuthorization();
+    await tester.pump(const Duration(milliseconds: 35));
+    await tester.pumpAndSettle();
+    await openAlbums(tester);
+    await tapText(tester, '旅行');
+    await tester.tap(find.byKey(const ValueKey('add-photos')));
+    await tester.pumpAndSettle();
+    final days = await native.backup.days(false);
+
+    // 第一天全选，再点取消
+    await tester.tap(find.byKey(const ValueKey('day-toggle')).first);
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 ${days.first.count} 项'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('day-toggle')).first, matching: find.text('取消')), findsOne);
+    await tester.tap(find.byKey(const ValueKey('day-toggle')).first);
+    await tester.pumpAndSettle();
+    expect(find.text('添加到“旅行”'), findsOneWidget);
+
+    // 横向拖动：从最新的一张拖到第三张
+    final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('fake/240'))));
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('fake/238'))));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 3 项'), findsOneWidget);
+
+    // 只看未备份的：已在服务端的（228）不显示，已选的保留
+    await tester.tap(find.text('未备份'));
+    await tester.pumpAndSettle();
+    final notBackedUp = await native.backup.items(0, 1000, true);
+    expect(notBackedUp.items.any((i) => i.id == 'fake/228'), isFalse);
+    expect(notBackedUp.total, lessThan((await native.backup.items(0, 1, false)).total));
+    expect(find.byKey(const ValueKey('fake/240')), findsOneWidget);
+    expect(find.text('已选择 3 项'), findsOneWidget);
+    await scrollSheetTo(tester, notBackedUp.items.last.id);
+    expect(find.byKey(const ValueKey('fake/228')), findsNothing);
   });
 
   testWidgets('相册：移出相册（照片仍在服务端）；还没传完的可以不加入；新建相册后进入', (tester) async {
@@ -193,7 +245,7 @@ void main() {
     await tester.pumpAndSettle();
     await tapText(tester, '不加入相册');
     expect(find.textContaining('正在加入'), findsNothing);
-    expect((await native.backup.items(0, 3)).items[1].state, ItemBackupState.notSelected);
+    expect((await native.backup.items(0, 3, false)).items[1].state, ItemBackupState.notSelected);
 
     // 新建相册：建好直接进入，是空的
     Navigator.of(tester.element(find.byType(AlbumPage))).pop();
@@ -529,7 +581,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 35));
     await tester.pumpAndSettle();
     await native.backup.stop();
-    final items = (await native.backup.items(0, 12)).items; // 最新的 12 张服务端没有：偶数号在“孩子”里
+    final items = (await native.backup.items(0, 12, false)).items; // 最新的 12 张服务端没有：偶数号在“孩子”里
     for (final item in items) {
       final number = int.parse(item.id.split('/').last);
       expect(item.state == ItemBackupState.notSelected, number.isOdd, reason: item.id);
