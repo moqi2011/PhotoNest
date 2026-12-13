@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:photonest/albums/tiles.dart' show formatDuration;
 import 'package:photonest/backup/format.dart';
 import 'package:photonest/native/bridge.dart';
 
@@ -129,5 +130,12 @@ void main() {
     expect(statusDetails(counts(total: 5, done: 2, pending: 2, failed: 1)), '剩余 2 · 1 项失败');
     expect(statusDetails(counts(total: 5, done: 4, failed: 1)), '');
     expect(statusDetails(counts()), '');
+  });
+
+  test('视频时长', () {
+    expect(formatDuration(400), '0:00');
+    expect(formatDuration(7400), '0:07');
+    expect(formatDuration(750000), '12:30');
+    expect(formatDuration(3723000), '1:02:03');
   });
 }

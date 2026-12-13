@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show ZLibCodec;
+import 'dart:io' show Directory, ZLibCodec;
 import 'dart:typed_data' show BytesBuilder;
 import 'dart:math' as math;
 
@@ -531,12 +531,33 @@ class FakeCloudApi extends CloudApi {
   DateTime _takenAt(String assetId) =>
       DateTime(2026, 12, 9, 18).subtract(Duration(hours: (libraryCount - _number(assetId)) * 7));
 
-  CloudAsset _asset(String id) => CloudAsset(
-    id: id,
-    mediaType: _number(id) % 9 == 0 ? 'video' : (_number(id) % 6 == 0 ? 'live_photo' : 'photo'),
-    takenAtMs: _takenAt(id).millisecondsSinceEpoch,
-    localIdentifier: 'fake/${_number(id)}',
-  );
+  /// 模拟的服务端照片：都在本机（显示本机缩略图）；没有派生文件地址，大图用本机的
+  CloudAsset _asset(String id) {
+    final number = _number(id);
+    final video = number % 9 == 0;
+    return CloudAsset(
+      id: id,
+      mediaType: video ? 'video' : (number % 6 == 0 ? 'live_photo' : 'photo'),
+      takenAtMs: _takenAt(id).millisecondsSinceEpoch,
+      durationMs: video ? 3000 + number * 997 % 90000 : null,
+      thumbhash: _thumbhashes[number % _thumbhashes.length],
+      width: number.isEven ? 4032 : 3024,
+      height: number.isEven ? 3024 : 4032,
+      isFavorite: favorites.contains(id),
+      subtypes: [if (number % 6 == 0 && !video) 'live'],
+      localIdentifier: 'fake/$number',
+    );
+  }
+
+  /// 收藏了的（模拟）
+  final favorites = <String>{'asset-150', 'asset-205'};
+
+  /// 几种模拟照片的 ThumbHash（tests/data/thumbhash_vectors.json 中的“模拟照片”“渐变”）
+  static const _thumbhashes = [
+    'n0mDA4BF+FeIh3kHd3YKuAeoh3iFeWg=',
+    '4AcKPJqBd3eAl3mIqHdwcQb4hw==',
+    'HwgKNxpwh4eAl3h3d3l5i5h3CAiHgI8H',
+  ];
 
   CloudAssetPage _page(List<String> all, String? cursor) {
     final start = cursor == null ? 0 : int.parse(cursor);
@@ -578,6 +599,7 @@ class FakeCloudApi extends CloudApi {
         id: id,
         title: _titles[id]!,
         assetCount: _members[id]!.length,
+        coverAssetId: _members[id]!.isEmpty ? null : _sorted(id).first,
         coverLocalIdentifier: _members[id]!.isEmpty ? null : 'fake/${_number(_sorted(id).first)}',
       ),
   ];
@@ -606,6 +628,11 @@ class FakeCloudApi extends CloudApi {
     onRemoved?.call(albumId, assetIds);
     return assetIds.length;
   }
+
+  @override
+  Future<String> cacheDirectory() async => _cacheDirectory.path;
+
+  late final _cacheDirectory = Directory.systemTemp.createTempSync('photonest-images');
 }
 
 class FakeLibraryApi extends LibraryApi {

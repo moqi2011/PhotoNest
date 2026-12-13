@@ -871,6 +871,8 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
   var assetCount: Int64
   /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
   var coverUrl: String? = nil
+  /// 封面照片的服务端 ID（图片缓存的键）
+  var coverAssetId: String? = nil
   /// 封面照片在本机时的 localIdentifier（优先用本机缩略图）
   var coverLocalIdentifier: String? = nil
 
@@ -881,13 +883,15 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
     let title = pigeonVar_list[1] as! String
     let assetCount = pigeonVar_list[2] as! Int64
     let coverUrl: String? = nilOrValue(pigeonVar_list[3])
-    let coverLocalIdentifier: String? = nilOrValue(pigeonVar_list[4])
+    let coverAssetId: String? = nilOrValue(pigeonVar_list[4])
+    let coverLocalIdentifier: String? = nilOrValue(pigeonVar_list[5])
 
     return CloudAlbum(
       id: id,
       title: title,
       assetCount: assetCount,
       coverUrl: coverUrl,
+      coverAssetId: coverAssetId,
       coverLocalIdentifier: coverLocalIdentifier
     )
   }
@@ -897,6 +901,7 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
       title,
       assetCount,
       coverUrl,
+      coverAssetId,
       coverLocalIdentifier,
     ]
   }
@@ -904,7 +909,7 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.title, rhs.title) && NativePigeonInternal.deepEquals(lhs.assetCount, rhs.assetCount) && NativePigeonInternal.deepEquals(lhs.coverUrl, rhs.coverUrl) && NativePigeonInternal.deepEquals(lhs.coverLocalIdentifier, rhs.coverLocalIdentifier)
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.title, rhs.title) && NativePigeonInternal.deepEquals(lhs.assetCount, rhs.assetCount) && NativePigeonInternal.deepEquals(lhs.coverUrl, rhs.coverUrl) && NativePigeonInternal.deepEquals(lhs.coverAssetId, rhs.coverAssetId) && NativePigeonInternal.deepEquals(lhs.coverLocalIdentifier, rhs.coverLocalIdentifier)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -913,15 +918,16 @@ struct CloudAlbum: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: title, hasher: &hasher)
     NativePigeonInternal.deepHash(value: assetCount, hasher: &hasher)
     NativePigeonInternal.deepHash(value: coverUrl, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: coverAssetId, hasher: &hasher)
     NativePigeonInternal.deepHash(value: coverLocalIdentifier, hasher: &hasher)
   }
 
   public var description: String {
-    return "CloudAlbum(id: \(String(describing: id)), title: \(String(describing: title)), assetCount: \(String(describing: assetCount)), coverUrl: \(String(describing: coverUrl)), coverLocalIdentifier: \(String(describing: coverLocalIdentifier)))"
+    return "CloudAlbum(id: \(String(describing: id)), title: \(String(describing: title)), assetCount: \(String(describing: assetCount)), coverUrl: \(String(describing: coverUrl)), coverAssetId: \(String(describing: coverAssetId)), coverLocalIdentifier: \(String(describing: coverLocalIdentifier)))"
   }
 }
 
-/// 相册中的一张（服务端）
+/// 相册或图库中的一张（服务端）
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct CloudAsset: Hashable, CustomStringConvertible {
@@ -930,9 +936,17 @@ struct CloudAsset: Hashable, CustomStringConvertible {
   var mediaType: String
   var takenAtMs: Int64
   var durationMs: Int64? = nil
-  /// 缩略图的签名 URL（相对服务器地址），还没生成时为 null
+  /// 缩略图（360px）、大图（2048px）、Live Photo 视频的签名 URL（相对服务器地址，6~7 小时有效），还没生成时为 null
   var thumbUrl: String? = nil
+  var previewUrl: String? = nil
+  var liveUrl: String? = nil
   var thumbhash: String? = nil
+  /// 原图尺寸（已按方向旋转），不知道时 null
+  var width: Int64? = nil
+  var height: Int64? = nil
+  var isFavorite: Bool
+  /// live、screenshot、hdr、panorama……
+  var subtypes: [String]
   /// 这张照片在本机时的 localIdentifier（优先用本机缩略图）
   var localIdentifier: String? = nil
 
@@ -944,8 +958,14 @@ struct CloudAsset: Hashable, CustomStringConvertible {
     let takenAtMs = pigeonVar_list[2] as! Int64
     let durationMs: Int64? = nilOrValue(pigeonVar_list[3])
     let thumbUrl: String? = nilOrValue(pigeonVar_list[4])
-    let thumbhash: String? = nilOrValue(pigeonVar_list[5])
-    let localIdentifier: String? = nilOrValue(pigeonVar_list[6])
+    let previewUrl: String? = nilOrValue(pigeonVar_list[5])
+    let liveUrl: String? = nilOrValue(pigeonVar_list[6])
+    let thumbhash: String? = nilOrValue(pigeonVar_list[7])
+    let width: Int64? = nilOrValue(pigeonVar_list[8])
+    let height: Int64? = nilOrValue(pigeonVar_list[9])
+    let isFavorite = pigeonVar_list[10] as! Bool
+    let subtypes = pigeonVar_list[11] as! [String]
+    let localIdentifier: String? = nilOrValue(pigeonVar_list[12])
 
     return CloudAsset(
       id: id,
@@ -953,7 +973,13 @@ struct CloudAsset: Hashable, CustomStringConvertible {
       takenAtMs: takenAtMs,
       durationMs: durationMs,
       thumbUrl: thumbUrl,
+      previewUrl: previewUrl,
+      liveUrl: liveUrl,
       thumbhash: thumbhash,
+      width: width,
+      height: height,
+      isFavorite: isFavorite,
+      subtypes: subtypes,
       localIdentifier: localIdentifier
     )
   }
@@ -964,7 +990,13 @@ struct CloudAsset: Hashable, CustomStringConvertible {
       takenAtMs,
       durationMs,
       thumbUrl,
+      previewUrl,
+      liveUrl,
       thumbhash,
+      width,
+      height,
+      isFavorite,
+      subtypes,
       localIdentifier,
     ]
   }
@@ -972,7 +1004,7 @@ struct CloudAsset: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.mediaType, rhs.mediaType) && NativePigeonInternal.deepEquals(lhs.takenAtMs, rhs.takenAtMs) && NativePigeonInternal.deepEquals(lhs.durationMs, rhs.durationMs) && NativePigeonInternal.deepEquals(lhs.thumbUrl, rhs.thumbUrl) && NativePigeonInternal.deepEquals(lhs.thumbhash, rhs.thumbhash) && NativePigeonInternal.deepEquals(lhs.localIdentifier, rhs.localIdentifier)
+    return NativePigeonInternal.deepEquals(lhs.id, rhs.id) && NativePigeonInternal.deepEquals(lhs.mediaType, rhs.mediaType) && NativePigeonInternal.deepEquals(lhs.takenAtMs, rhs.takenAtMs) && NativePigeonInternal.deepEquals(lhs.durationMs, rhs.durationMs) && NativePigeonInternal.deepEquals(lhs.thumbUrl, rhs.thumbUrl) && NativePigeonInternal.deepEquals(lhs.previewUrl, rhs.previewUrl) && NativePigeonInternal.deepEquals(lhs.liveUrl, rhs.liveUrl) && NativePigeonInternal.deepEquals(lhs.thumbhash, rhs.thumbhash) && NativePigeonInternal.deepEquals(lhs.width, rhs.width) && NativePigeonInternal.deepEquals(lhs.height, rhs.height) && NativePigeonInternal.deepEquals(lhs.isFavorite, rhs.isFavorite) && NativePigeonInternal.deepEquals(lhs.subtypes, rhs.subtypes) && NativePigeonInternal.deepEquals(lhs.localIdentifier, rhs.localIdentifier)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -982,12 +1014,18 @@ struct CloudAsset: Hashable, CustomStringConvertible {
     NativePigeonInternal.deepHash(value: takenAtMs, hasher: &hasher)
     NativePigeonInternal.deepHash(value: durationMs, hasher: &hasher)
     NativePigeonInternal.deepHash(value: thumbUrl, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: previewUrl, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: liveUrl, hasher: &hasher)
     NativePigeonInternal.deepHash(value: thumbhash, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: width, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: height, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: isFavorite, hasher: &hasher)
+    NativePigeonInternal.deepHash(value: subtypes, hasher: &hasher)
     NativePigeonInternal.deepHash(value: localIdentifier, hasher: &hasher)
   }
 
   public var description: String {
-    return "CloudAsset(id: \(String(describing: id)), mediaType: \(String(describing: mediaType)), takenAtMs: \(String(describing: takenAtMs)), durationMs: \(String(describing: durationMs)), thumbUrl: \(String(describing: thumbUrl)), thumbhash: \(String(describing: thumbhash)), localIdentifier: \(String(describing: localIdentifier)))"
+    return "CloudAsset(id: \(String(describing: id)), mediaType: \(String(describing: mediaType)), takenAtMs: \(String(describing: takenAtMs)), durationMs: \(String(describing: durationMs)), thumbUrl: \(String(describing: thumbUrl)), previewUrl: \(String(describing: previewUrl)), liveUrl: \(String(describing: liveUrl)), thumbhash: \(String(describing: thumbhash)), width: \(String(describing: width)), height: \(String(describing: height)), isFavorite: \(String(describing: isFavorite)), subtypes: \(String(describing: subtypes)), localIdentifier: \(String(describing: localIdentifier)))"
   }
 }
 
@@ -1602,6 +1640,8 @@ protocol CloudApi {
   func libraryAssets(cursor: String?) async throws -> CloudAssetPage
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   func removeAssets(albumId: String, assetIds: [String]) async throws -> Int64
+  /// 云端图片的磁盘缓存目录（系统空间不足时可能被清理）
+  func cacheDirectory() throws -> String
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1731,6 +1771,20 @@ class CloudApiSetup {
       }
     } else {
       removeAssetsChannel.setMessageHandler(nil)
+    }
+    /// 云端图片的磁盘缓存目录（系统空间不足时可能被清理）
+    let cacheDirectoryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.photonest.CloudApi.cacheDirectory\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cacheDirectoryChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.cacheDirectory()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      cacheDirectoryChannel.setMessageHandler(nil)
     }
   }
 }

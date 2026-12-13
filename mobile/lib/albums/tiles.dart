@@ -3,7 +3,9 @@ import 'dart:typed_data';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../common/image_store.dart';
 import '../common/theme.dart';
+import '../common/thumbhash.dart';
 import '../native/bridge.dart';
 import '../state.dart';
 
@@ -123,25 +125,105 @@ class LocalThumbnail extends ConsumerWidget {
   }
 }
 
-/// 云端照片的缩略图：本机有这张时用本机的，否则用服务端的签名 URL
+/// 云端照片的缩略图：本机有这张时用本机的，否则用服务端的（磁盘缓存，以资产 id 为键）；
+/// 下载完成前显示 ThumbHash 模糊图，没有 ThumbHash 时是灰色
 class CloudThumbnail extends ConsumerWidget {
-  const CloudThumbnail({super.key, this.localIdentifier, this.url});
+  const CloudThumbnail({super.key, this.assetId, this.localIdentifier, this.url, this.thumbhash});
 
+  final String? assetId;
   final String? localIdentifier;
   final String? url;
+  final String? thumbhash;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (localIdentifier case final local?) return LocalThumbnail(local);
-    final placeholder = ColoredBox(color: context.resolve(CupertinoColors.systemGrey5));
+    final Widget placeholder = thumbhash == null
+        ? ColoredBox(color: context.resolve(CupertinoColors.systemGrey5))
+        : Image(image: ThumbHashImage(thumbhash!), fit: BoxFit.cover, gaplessPlayback: true);
     final full = resolveServerUrl(ref, url);
-    if (full == null) return placeholder;
-    return Image.network(
-      full,
+    final id = assetId;
+    if (full == null || id == null) return placeholder;
+    return Image(
+      image: CloudImage(ref.watch(imageStoreProvider), id, ImageKind.thumb, full),
       fit: BoxFit.cover,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => placeholder,
-      frameBuilder: (_, child, frame, _) => frame == null ? placeholder : child,
+      frameBuilder: (_, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded) return child;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            placeholder,
+            AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 200), child: child),
+          ],
+        );
+      },
     );
   }
+}
+
+/// 网格上的角标：左下视频时长或 LIVE，右下收藏
+class AssetBadges extends StatelessWidget {
+  const AssetBadges(this.asset, {super.key});
+
+  final CloudAsset asset;
+
+  @override
+  Widget build(BuildContext context) {
+    final video = asset.mediaType == 'video';
+    final live = isLivePhoto(asset);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (video || live)
+          Positioned(
+            left: 5,
+            bottom: 4,
+            child: video
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Shadowed(CupertinoIcons.videocam_fill, size: 15),
+                      if (asset.durationMs case final ms?) ...[
+                        const SizedBox(width: 3),
+                        ShadowedText(formatDuration(ms)),
+                      ],
+                    ],
+                  )
+                : const Shadowed(CupertinoIcons.circle_grid_hex, size: 14),
+          ),
+        if (asset.isFavorite)
+          const Positioned(right: 5, bottom: 4, child: Shadowed(CupertinoIcons.heart_fill, size: 14)),
+      ],
+    );
+  }
+}
+
+/// 白色小字加阴影（网格上的视频时长）
+class ShadowedText extends StatelessWidget {
+  const ShadowedText(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: const TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: CupertinoColors.white,
+      shadows: [Shadow(color: Color(0x99000000), blurRadius: 3)],
+    ),
+  );
+}
+
+bool isLivePhoto(CloudAsset asset) => asset.mediaType == 'live_photo' || asset.subtypes.contains('live');
+
+/// 视频时长：0:07、12:30、1:02:03
+String formatDuration(int ms) {
+  final total = (ms / 1000).round();
+  final h = total ~/ 3600, m = total % 3600 ~/ 60, s = total % 60;
+  String two(int v) => v.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
 }

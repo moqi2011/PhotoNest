@@ -1,10 +1,10 @@
-// 用官方 thumbhash 包（与前端解码用的是同一个）生成 ThumbHash 编码的测试向量，
-// 供 tests/test_thumbhash.py 检查服务端的 Python 移植逐字节一致。
+// 用官方 thumbhash 包（与前端解码用的是同一个）生成 ThumbHash 的测试向量：编码结果供 tests/test_thumbhash.py
+// 检查服务端的 Python 移植逐字节一致；解码结果（decoded）供 App 的 Dart 解码器（mobile/lib/common/thumbhash.dart）比对。
 // 由 scripts/gen-thumbhash-vectors.sh 在 Web 检查的镜像中运行，JSON 输出到 stdout。
 import { readFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 
-import { rgbaToThumbHash } from 'thumbhash'
+import { rgbaToThumbHash, thumbHashToRGBA } from 'thumbhash'
 
 const version = JSON.parse(readFileSync('node_modules/thumbhash/package.json', 'utf8')).version
 
@@ -76,13 +76,22 @@ const cases = [
   ['模拟照片 竖图', 75, 100, photo(75, 100, 4)],
 ]
 
-const vectors = cases.map(([name, w, h, rgba]) => ({
-  name,
-  w,
-  h,
-  rgba_deflate_b64: deflateSync(rgba, { level: 9 }).toString('base64'),
-  thumbhash_b64: Buffer.from(rgbaToThumbHash(w, h, rgba)).toString('base64'),
-}))
+const vectors = cases.map(([name, w, h, rgba]) => {
+  const hash = rgbaToThumbHash(w, h, rgba)
+  const decoded = thumbHashToRGBA(hash)
+  return {
+    name,
+    w,
+    h,
+    rgba_deflate_b64: deflateSync(rgba, { level: 9 }).toString('base64'),
+    thumbhash_b64: Buffer.from(hash).toString('base64'),
+    decoded: {
+      w: decoded.w,
+      h: decoded.h,
+      rgba_deflate_b64: deflateSync(decoded.rgba, { level: 9 }).toString('base64'),
+    },
+  }
+})
 
 process.stdout.write(
   JSON.stringify(

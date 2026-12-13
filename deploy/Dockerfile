@@ -170,6 +170,8 @@ WORKDIR /app/mobile
 # 依赖单独一层缓存
 COPY mobile/pubspec.yaml mobile/pubspec.lock ./
 RUN flutter pub get
+# ThumbHash 解码的测试向量（与服务端、Web 共用），放在与仓库中相同的相对位置
+COPY tests/data/thumbhash_vectors.json /app/tests/data/
 COPY mobile ./
 CMD ["tool/check.sh"]
 

@@ -296,6 +296,7 @@ class CloudAlbum {
     required this.title,
     required this.assetCount,
     this.coverUrl,
+    this.coverAssetId,
     this.coverLocalIdentifier,
   });
 
@@ -306,11 +307,14 @@ class CloudAlbum {
   /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
   String? coverUrl;
 
+  /// 封面照片的服务端 ID（图片缓存的键）
+  String? coverAssetId;
+
   /// 封面照片在本机时的 localIdentifier（优先用本机缩略图）
   String? coverLocalIdentifier;
 }
 
-/// 相册中的一张（服务端）
+/// 相册或图库中的一张（服务端）
 class CloudAsset {
   CloudAsset({
     required this.id,
@@ -318,7 +322,13 @@ class CloudAsset {
     required this.takenAtMs,
     this.durationMs,
     this.thumbUrl,
+    this.previewUrl,
+    this.liveUrl,
     this.thumbhash,
+    this.width,
+    this.height,
+    required this.isFavorite,
+    required this.subtypes,
     this.localIdentifier,
   });
 
@@ -329,9 +339,19 @@ class CloudAsset {
   int takenAtMs;
   int? durationMs;
 
-  /// 缩略图的签名 URL（相对服务器地址），还没生成时为 null
+  /// 缩略图（360px）、大图（2048px）、Live Photo 视频的签名 URL（相对服务器地址，6~7 小时有效），还没生成时为 null
   String? thumbUrl;
+  String? previewUrl;
+  String? liveUrl;
   String? thumbhash;
+
+  /// 原图尺寸（已按方向旋转），不知道时 null
+  int? width;
+  int? height;
+  bool isFavorite;
+
+  /// live、screenshot、hdr、panorama……
+  List<String> subtypes;
 
   /// 这张照片在本机时的 localIdentifier（优先用本机缩略图）
   String? localIdentifier;
@@ -381,6 +401,9 @@ abstract class CloudApi {
   /// 从相册移除（照片仍在服务端）。返回移除的数量
   @async
   int removeAssets(String albumId, List<String> assetIds);
+
+  /// 云端图片的磁盘缓存目录（系统空间不足时可能被清理）
+  String cacheDirectory();
 }
 
 // ---------------------------------------------------------------------------

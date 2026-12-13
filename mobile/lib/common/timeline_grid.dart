@@ -185,9 +185,13 @@ class _TimelineGridState extends State<TimelineGrid> {
         key: ValueKey(asset.id),
         fit: StackFit.expand,
         children: [
-          CloudThumbnail(localIdentifier: asset.localIdentifier, url: asset.thumbUrl),
-          if (asset.mediaType == 'video')
-            const Positioned(left: 5, bottom: 4, child: Shadowed(CupertinoIcons.videocam_fill, size: 16)),
+          CloudThumbnail(
+            assetId: asset.id,
+            localIdentifier: asset.localIdentifier,
+            url: asset.thumbUrl,
+            thumbhash: asset.thumbhash,
+          ),
+          AssetBadges(asset),
         ],
       ),
     );

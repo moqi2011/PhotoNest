@@ -171,10 +171,7 @@ final class CloudHost: CloudApi {
         let local = localIDs(page.results.map(\.id))
         return CloudAssetPage(
             items: page.results.map { asset in
-                CloudAsset(
-                    id: asset.id, mediaType: asset._type.value1.rawValue,
-                    takenAtMs: Int64(asset.takenAt.timeIntervalSince1970 * 1000), durationMs: asset.durationMs.map(Int64.init),
-                    thumbUrl: asset.urls.value1.thumb, thumbhash: asset.thumbhash, localIdentifier: local[asset.id])
+                CloudAsset(asset, localIdentifier: local[asset.id])
             },
             nextCursor: page.nextCursor)
     }
@@ -194,6 +191,13 @@ final class CloudHost: CloudApi {
         } catch {
             throw nativeError(error)
         }
+    }
+
+    func cacheDirectory() throws -> String {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let directory = caches.appendingPathComponent("PhotoNest/images", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.path
     }
 
     private func localIDs(_ assetIDs: [String]) -> [String: String] {
@@ -227,11 +231,24 @@ final class CloudHost: CloudApi {
     }
 }
 
+extension CloudAsset {
+    init(_ asset: Components.Schemas.AssetListItem, localIdentifier: String?) {
+        let urls = asset.urls.value1
+        self.init(
+            id: asset.id, mediaType: asset._type.value1.rawValue,
+            takenAtMs: Int64(asset.takenAt.timeIntervalSince1970 * 1000), durationMs: asset.durationMs.map(Int64.init),
+            thumbUrl: urls.thumb, previewUrl: urls.preview, liveUrl: urls.live, thumbhash: asset.thumbhash,
+            width: asset.width.map(Int64.init), height: asset.height.map(Int64.init), isFavorite: asset.isFavorite,
+            subtypes: asset.subtypes, localIdentifier: localIdentifier)
+    }
+}
+
 extension CloudAlbum {
     init(_ album: Components.Schemas.Album, coverLocalIdentifier: String?) {
         self.init(
             id: album.id, title: album.title, assetCount: Int64(album.assetCount),
-            coverUrl: album.cover?.value1.urls.thumb, coverLocalIdentifier: coverLocalIdentifier)
+            coverUrl: album.cover?.value1.urls.thumb, coverAssetId: album.cover?.value1.id,
+            coverLocalIdentifier: coverLocalIdentifier)
     }
 }
 

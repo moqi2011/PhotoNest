@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'common/image_store.dart';
 import 'native/bridge.dart';
 
 /// 原生接口；main() 中按平台选择真实实现或假实现
@@ -126,6 +127,13 @@ final _gridRevisionProvider = Provider<String>((ref) {
 final gridPageProvider = FutureProvider.autoDispose.family<GridPage, int>((ref, page) {
   ref.watch(_gridRevisionProvider);
   return ref.watch(nativeProvider).backup.items(page * gridPageSize, gridPageSize);
+});
+
+/// 云端图片的磁盘缓存；启动后清理一次超出上限的
+final imageStoreProvider = Provider<ImageStore>((ref) {
+  final store = ImageStore(ref.watch(nativeProvider).cloud.cacheDirectory());
+  unawaited(Future(store.trim).catchError((_) {}));
+  return store;
 });
 
 /// 自己的云端相册（选择备份的目标相册）

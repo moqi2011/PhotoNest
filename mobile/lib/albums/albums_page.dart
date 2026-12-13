@@ -122,7 +122,11 @@ class _AlbumCard extends StatelessWidget {
                         color: context.resolve(CupertinoColors.systemGrey5),
                         child: Icon(CupertinoIcons.photo_on_rectangle, size: 40, color: context.tertiaryLabel),
                       )
-                    : CloudThumbnail(localIdentifier: album.coverLocalIdentifier, url: album.coverUrl),
+                    : CloudThumbnail(
+                        assetId: album.coverAssetId,
+                        localIdentifier: album.coverLocalIdentifier,
+                        url: album.coverUrl,
+                      ),
               ),
             ),
           ),

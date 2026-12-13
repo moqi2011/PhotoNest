@@ -827,6 +827,7 @@ class CloudAlbum {
     required this.title,
     required this.assetCount,
     this.coverUrl,
+    this.coverAssetId,
     this.coverLocalIdentifier,
   });
 
@@ -839,11 +840,14 @@ class CloudAlbum {
   /// 封面缩略图的签名 URL（相对服务器地址），相册为空时为 null
   String? coverUrl;
 
+  /// 封面照片的服务端 ID（图片缓存的键）
+  String? coverAssetId;
+
   /// 封面照片在本机时的 localIdentifier（优先用本机缩略图）
   String? coverLocalIdentifier;
 
   List<Object?> _toList() {
-    return <Object?>[id, title, assetCount, coverUrl, coverLocalIdentifier];
+    return <Object?>[id, title, assetCount, coverUrl, coverAssetId, coverLocalIdentifier];
   }
 
   Object encode() {
@@ -857,7 +861,8 @@ class CloudAlbum {
       title: result[1]! as String,
       assetCount: result[2]! as int,
       coverUrl: result[3] as String?,
-      coverLocalIdentifier: result[4] as String?,
+      coverAssetId: result[4] as String?,
+      coverLocalIdentifier: result[5] as String?,
     );
   }
 
@@ -874,6 +879,7 @@ class CloudAlbum {
         _deepEquals(title, other.title) &&
         _deepEquals(assetCount, other.assetCount) &&
         _deepEquals(coverUrl, other.coverUrl) &&
+        _deepEquals(coverAssetId, other.coverAssetId) &&
         _deepEquals(coverLocalIdentifier, other.coverLocalIdentifier);
   }
 
@@ -883,11 +889,11 @@ class CloudAlbum {
 
   @override
   String toString() {
-    return 'CloudAlbum(id: $id, title: $title, assetCount: $assetCount, coverUrl: $coverUrl, coverLocalIdentifier: $coverLocalIdentifier)';
+    return 'CloudAlbum(id: $id, title: $title, assetCount: $assetCount, coverUrl: $coverUrl, coverAssetId: $coverAssetId, coverLocalIdentifier: $coverLocalIdentifier)';
   }
 }
 
-/// 相册中的一张（服务端）
+/// 相册或图库中的一张（服务端）
 class CloudAsset {
   CloudAsset({
     required this.id,
@@ -895,7 +901,13 @@ class CloudAsset {
     required this.takenAtMs,
     this.durationMs,
     this.thumbUrl,
+    this.previewUrl,
+    this.liveUrl,
     this.thumbhash,
+    this.width,
+    this.height,
+    required this.isFavorite,
+    required this.subtypes,
     this.localIdentifier,
   });
 
@@ -908,16 +920,44 @@ class CloudAsset {
 
   int? durationMs;
 
-  /// 缩略图的签名 URL（相对服务器地址），还没生成时为 null
+  /// 缩略图（360px）、大图（2048px）、Live Photo 视频的签名 URL（相对服务器地址，6~7 小时有效），还没生成时为 null
   String? thumbUrl;
 
+  String? previewUrl;
+
+  String? liveUrl;
+
   String? thumbhash;
+
+  /// 原图尺寸（已按方向旋转），不知道时 null
+  int? width;
+
+  int? height;
+
+  bool isFavorite;
+
+  /// live、screenshot、hdr、panorama……
+  List<String> subtypes;
 
   /// 这张照片在本机时的 localIdentifier（优先用本机缩略图）
   String? localIdentifier;
 
   List<Object?> _toList() {
-    return <Object?>[id, mediaType, takenAtMs, durationMs, thumbUrl, thumbhash, localIdentifier];
+    return <Object?>[
+      id,
+      mediaType,
+      takenAtMs,
+      durationMs,
+      thumbUrl,
+      previewUrl,
+      liveUrl,
+      thumbhash,
+      width,
+      height,
+      isFavorite,
+      subtypes,
+      localIdentifier,
+    ];
   }
 
   Object encode() {
@@ -932,8 +972,14 @@ class CloudAsset {
       takenAtMs: result[2]! as int,
       durationMs: result[3] as int?,
       thumbUrl: result[4] as String?,
-      thumbhash: result[5] as String?,
-      localIdentifier: result[6] as String?,
+      previewUrl: result[5] as String?,
+      liveUrl: result[6] as String?,
+      thumbhash: result[7] as String?,
+      width: result[8] as int?,
+      height: result[9] as int?,
+      isFavorite: result[10]! as bool,
+      subtypes: (result[11]! as List<Object?>).cast<String>(),
+      localIdentifier: result[12] as String?,
     );
   }
 
@@ -951,7 +997,13 @@ class CloudAsset {
         _deepEquals(takenAtMs, other.takenAtMs) &&
         _deepEquals(durationMs, other.durationMs) &&
         _deepEquals(thumbUrl, other.thumbUrl) &&
+        _deepEquals(previewUrl, other.previewUrl) &&
+        _deepEquals(liveUrl, other.liveUrl) &&
         _deepEquals(thumbhash, other.thumbhash) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height) &&
+        _deepEquals(isFavorite, other.isFavorite) &&
+        _deepEquals(subtypes, other.subtypes) &&
         _deepEquals(localIdentifier, other.localIdentifier);
   }
 
@@ -961,7 +1013,7 @@ class CloudAsset {
 
   @override
   String toString() {
-    return 'CloudAsset(id: $id, mediaType: $mediaType, takenAtMs: $takenAtMs, durationMs: $durationMs, thumbUrl: $thumbUrl, thumbhash: $thumbhash, localIdentifier: $localIdentifier)';
+    return 'CloudAsset(id: $id, mediaType: $mediaType, takenAtMs: $takenAtMs, durationMs: $durationMs, thumbUrl: $thumbUrl, previewUrl: $previewUrl, liveUrl: $liveUrl, thumbhash: $thumbhash, width: $width, height: $height, isFavorite: $isFavorite, subtypes: $subtypes, localIdentifier: $localIdentifier)';
   }
 }
 
@@ -1655,6 +1707,24 @@ class CloudApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as int;
+  }
+
+  /// 云端图片的磁盘缓存目录（系统空间不足时可能被清理）
+  Future<String> cacheDirectory() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photonest.CloudApi.cacheDirectory$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as String;
   }
 }
 
